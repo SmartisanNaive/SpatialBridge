@@ -6,6 +6,16 @@
   z-index: 28;
 }
 
+.spectrum-dock--embedded {
+  border-top: 0;
+  background: transparent;
+}
+
+.spectrum-dock--embedded .spectrum-dock-body {
+  border-top: 0;
+  padding: 10px 14px 12px;
+}
+
 .spectrum-dock-bar {
   display: flex;
   align-items: center;

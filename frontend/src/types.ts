@@ -112,6 +112,9 @@ export type SpatialMapping = {
   value_fields?: Array<{key: string; label: string; index?: number; min?: number | null; max?: number | null; mean?: number | null}>;
 };
 export type Viewport = {layer?: string; x?: number; y?: number; zoom?: number; imageX?: number; imageY?: number; manualPoints?: ManualPoint[]};
+export type ActivityTab = 'layers' | 'ion' | 'report' | 'settings';
+export type BottomPanelTab = 'picker' | 'table';
+
 export type WorkspaceSettings = {
   version: 2;
   layer: ViewLayer;
@@ -126,6 +129,13 @@ export type WorkspaceSettings = {
   overlayOpacity: number;
   sidebarOpen: boolean;
   reducedMotion: boolean;
+  activityTab?: ActivityTab;
+  sidebarWidth?: number;
+  bottomOpen?: boolean;
+  bottomTab?: BottomPanelTab;
+  bottomHeight?: number;
+  inspectorOpen?: boolean;
+  inspectorWidth?: number;
 };
 export type SavedViewResponse = {version?: number; viewport?: Viewport | null; settings?: Partial<WorkspaceSettings>};
 export type ViewLayer = 'pre' | 'after';

@@ -805,6 +805,27 @@ export function CanvasViewer({
     pitOverlaySync.current = requestPitOverlay;
     const onWindowResize = () => { updateImageScale(); requestPitOverlay(); };
     window.addEventListener('resize', onWindowResize);
+    let lastObservedWidth = element.current.clientWidth;
+    let lastObservedHeight = element.current.clientHeight;
+    let resizeSyncFrame: number | undefined;
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect;
+          if (!rect) return;
+          const nextWidth = Math.round(rect.width);
+          const nextHeight = Math.round(rect.height);
+          if (nextWidth <= 0 || nextHeight <= 0) return;
+          if (nextWidth === lastObservedWidth && nextHeight === lastObservedHeight) return;
+          lastObservedWidth = nextWidth;
+          lastObservedHeight = nextHeight;
+          if (resizeSyncFrame !== undefined) window.cancelAnimationFrame(resizeSyncFrame);
+          resizeSyncFrame = window.requestAnimationFrame(() => {
+            resizeSyncFrame = undefined;
+            window.dispatchEvent(new Event('resize'));
+          });
+        })
+      : null;
+    resizeObserver?.observe(element.current);
     const syncCompare = () => {
       if (!compareInstance || compareLock.current) return;
       compareLock.current = true;
@@ -971,6 +992,8 @@ export function CanvasViewer({
       window.removeEventListener('spatialbridge-zoom-out', zoomOut);
       window.removeEventListener('spatialbridge-focus-spot', focusSpot);
       window.removeEventListener('resize', onWindowResize);
+      if (resizeSyncFrame !== undefined) window.cancelAnimationFrame(resizeSyncFrame);
+      resizeObserver?.disconnect();
       transitionRequestRef.current += 1;
       singleModeRef.current = false;
       singleTransitionRef.current = null;

@@ -50,6 +50,8 @@ export interface SpectrumDockProps {
   projectId: string;
   open: boolean;
   onToggleOpen: (open: boolean) => void;
+  embedded?: boolean;
+  onMetaChange?: (meta: {mzMin?: number; mzMax?: number; mzCount?: number}) => void;
   canOverlay: boolean;
   ionData: IonExtractionResult | null;
   activeChannelIndex: number;
@@ -70,6 +72,8 @@ export function SpectrumDock({
   projectId,
   open,
   onToggleOpen,
+  embedded = false,
+  onMetaChange,
   canOverlay,
   ionData,
   activeChannelIndex,
@@ -116,6 +120,7 @@ export function SpectrumDock({
       .then((res) => {
         if (!active) return;
         setSummary(res);
+        onMetaChange?.({mzMin: res.mz_min, mzMax: res.mz_max, mzCount: res.mz_count});
         if (res.available && res.mean_spectra.length) {
           setMeanId((prev) => {
             if (prev && res.mean_spectra.some((m) => m.id === prev)) return prev;
@@ -130,7 +135,7 @@ export function SpectrumDock({
     return () => {
       active = false;
     };
-  }, [open, projectId, language]);
+  }, [open, projectId, language, onMetaChange]);
 
   useEffect(() => {
     if (!open || !meanId) return;
@@ -249,66 +254,8 @@ export function SpectrumDock({
     [summary, language],
   );
 
-  return (
-    <div className={`spectrum-dock${open ? ' is-open' : ''}`}>
-      <div className="spectrum-dock-bar">
-        <div className="spectrum-dock-bar-left">
-          <button
-            type="button"
-            className="spectrum-dock-title"
-            style={{background: 'transparent', border: 0, cursor: 'pointer', padding: 0}}
-            onClick={() => onToggleOpen(!open)}
-          >
-            <LineChartOutlined />
-            <span>{t.workbench.spectrumDockTitle}</span>
-          </button>
-          {summary?.mz_min != null && summary?.mz_max != null && (
-            <span className="spectrum-dock-meta">
-              {summary.mz_min.toFixed(0)}–{summary.mz_max.toFixed(0)} m/z · {summary.mz_count?.toLocaleString()} bins
-            </span>
-          )}
-          {activeChannel && (
-            <span className="spectrum-dock-active">
-              {text('当前热图', 'Active')}: {formatMz(activeChannel.mz, 4)} ± {activeChannel.tolerance} {activeChannel.unit}
-            </span>
-          )}
-          {ionLoading && (
-            <span className="spectrum-dock-meta">
-              <Spin size="small" />
-              {text('正在更新热图…', 'Updating heatmap…')}
-            </span>
-          )}
-        </div>
-
-        <div className="spectrum-dock-bar-right">
-          <Button size="small" type="text" icon={<SlidersOutlined />} onClick={onOpenAdvanced}>
-            {text('高级 / CSV 导出', 'Advanced / CSV')}
-          </Button>
-          <Button
-            size="small"
-            icon={<UpOutlined className={`spectrum-dock-chevron${open ? ' is-open' : ''}`} />}
-            onClick={() => onToggleOpen(!open)}
-          >
-            {open ? t.workbench.spectrumDockClose : t.workbench.spectrumDockOpen}
-          </Button>
-        </div>
-      </div>
-
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="spectrum-dock-body"
-            initial={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
-            animate={reducedMotion ? {opacity: 1} : {height: 'auto', opacity: 1}}
-            exit={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
-            transition={{
-              height: {duration: reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1]},
-              opacity: {duration: reducedMotion ? 0 : 0.18, ease: 'easeOut'},
-            }}
-            onAnimationComplete={() => window.dispatchEvent(new Event('resize'))}
-            style={{overflow: 'hidden'}}
-          >
-            <div className="spectrum-dock-body">
+  const dockBody = (
+    <div className="spectrum-dock-body">
           <div className="spectrum-dock-toolbar">
             <div className="spectrum-dock-group">
               {meanOptions.length > 0 && (
@@ -446,7 +393,7 @@ export function SpectrumDock({
               mz={spectrum?.mz ?? []}
               intensities={spectrum?.intensities ?? []}
               mode="profile"
-              height={176}
+              height={embedded ? 190 : 176}
               interactionMode={interactionMode}
               activeWindows={activeWindows}
               maxWindowBins={MAX_WINDOW_BINS}
@@ -456,7 +403,73 @@ export function SpectrumDock({
               onSelectRange={handleSelectRange}
             />
           )}
-            </div>
+    </div>
+  );
+
+  if (embedded) {
+    return open ? <div className="spectrum-dock spectrum-dock--embedded is-open">{dockBody}</div> : null;
+  }
+
+  return (
+    <div className={`spectrum-dock${open ? ' is-open' : ''}`}>
+      <div className="spectrum-dock-bar">
+        <div className="spectrum-dock-bar-left">
+          <button
+            type="button"
+            className="spectrum-dock-title"
+            style={{background: 'transparent', border: 0, cursor: 'pointer', padding: 0}}
+            onClick={() => onToggleOpen(!open)}
+          >
+            <LineChartOutlined />
+            <span>{t.workbench.spectrumDockTitle}</span>
+          </button>
+          {summary?.mz_min != null && summary?.mz_max != null && (
+            <span className="spectrum-dock-meta">
+              {summary.mz_min.toFixed(0)}–{summary.mz_max.toFixed(0)} m/z · {summary.mz_count?.toLocaleString()} bins
+            </span>
+          )}
+          {activeChannel && (
+            <span className="spectrum-dock-active">
+              {text('当前热图', 'Active')}: {formatMz(activeChannel.mz, 4)} ± {activeChannel.tolerance} {activeChannel.unit}
+            </span>
+          )}
+          {ionLoading && (
+            <span className="spectrum-dock-meta">
+              <Spin size="small" />
+              {text('正在更新热图…', 'Updating heatmap…')}
+            </span>
+          )}
+        </div>
+
+        <div className="spectrum-dock-bar-right">
+          <Button size="small" type="text" icon={<SlidersOutlined />} onClick={onOpenAdvanced}>
+            {text('高级 / CSV 导出', 'Advanced / CSV')}
+          </Button>
+          <Button
+            size="small"
+            icon={<UpOutlined className={`spectrum-dock-chevron${open ? ' is-open' : ''}`} />}
+            onClick={() => onToggleOpen(!open)}
+          >
+            {open ? t.workbench.spectrumDockClose : t.workbench.spectrumDockOpen}
+          </Button>
+        </div>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="spectrum-dock-body"
+            initial={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
+            animate={reducedMotion ? {opacity: 1} : {height: 'auto', opacity: 1}}
+            exit={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
+            transition={{
+              height: {duration: reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1]},
+              opacity: {duration: reducedMotion ? 0 : 0.18, ease: 'easeOut'},
+            }}
+            onAnimationComplete={() => window.dispatchEvent(new Event('resize'))}
+            style={{overflow: 'hidden'}}
+          >
+            {dockBody}
           </motion.div>
         )}
       </AnimatePresence>
