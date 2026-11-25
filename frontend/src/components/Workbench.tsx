@@ -8,6 +8,7 @@ import {
   Drawer,
   Dropdown,
   Input,
+  Segmented,
   Select,
   Spin,
   Slider,
@@ -25,6 +26,7 @@ import {
   DownloadOutlined,
   FileSearchOutlined,
   HeatMapOutlined,
+  LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MoreOutlined,
@@ -36,7 +38,6 @@ import {
 } from '@ant-design/icons';
 import {projectName, selectInitialViewport} from '../flow';
 import {AppHeader} from './AppHeader';
-import GlassSurface from './GlassSurface';
 import './Workbench.css';
 import type {
   Project,
@@ -64,13 +65,8 @@ import {CanvasViewer} from './CanvasViewer';
 import {SpectraPanel} from './SpectraPanel';
 import {SpectrumDock, type IonTargetSpec} from './SpectrumDock';
 import {SpotSpectrum} from './SpotSpectrum';
-import SpotlightCard from './SpotlightCard';
 import ScrubField from './ScrubField';
-import {Badge} from '@/components/ui/badge';
-import {Button as ShadcnButton} from '@/components/ui/button';
-import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
 import {TooltipProvider} from '@/components/ui/tooltip';
-import {Activity, Crosshair, ScanLine} from 'lucide-react';
 import {
   buildIonHeatmapColors,
   COLORMAP_IDS,
@@ -666,7 +662,22 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
         }
       />
 
-      <Drawer title={language === 'zh' ? '光谱数据' : 'Spectral data'} open={spectraOpen} onClose={() => setSpectraOpen(false)} width={760} destroyOnClose>
+      <Drawer
+        className="spectra-drawer"
+        width={760}
+        open={spectraOpen}
+        closable={false}
+        onClose={() => setSpectraOpen(false)}
+        destroyOnClose
+        title={
+          <div className="drawer-title">
+            <div><strong>{language === 'zh' ? '光谱数据' : 'Spectral data'}</strong></div>
+            <button type="button" className="icon-button" onClick={() => setSpectraOpen(false)} aria-label={language === 'zh' ? '关闭' : 'Close'}>
+              <CloseOutlined />
+            </button>
+          </div>
+        }
+      >
         {spectraOpen && (
           <SpectraPanel
             key={project.id}
@@ -731,12 +742,9 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 : t.workbench.noSbdWarning} /></div>}
             </section>
 
-            <section className="control-section">
+            <section className="control-section ion-section">
               <div className="section-heading">
-                <span className="section-heading-actions">
-                  <TranslatedText text={t.workbench.ionHeatmapTitle} />
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 leading-4">{t.workbench.ionHeatmapBadge}</Badge>
-                </span>
+                <span><TranslatedText text={t.workbench.ionHeatmapTitle} /></span>
                 <Switch
                   size="small"
                   aria-label={t.workbench.ionHeatmapToggle}
@@ -755,41 +763,27 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   </Button>
                 </>
               ) : (
-                <SpotlightCard theme="light" spotlightColor="rgba(45, 106, 91, 0.12)" className="ion-spotlight-card">
-                  <div className="flex flex-col gap-2">
-                    <ShadcnButton
-                      size="xs"
-                      variant={spectrumDockOpen ? 'default' : 'outline'}
-                      className="w-full justify-center"
-                      onClick={() => setSpectrumDockOpen((v) => !v)}
-                    >
-                      <Activity data-icon="inline-start" />
-                      <TranslatedText text={spectrumDockOpen ? t.workbench.spectrumDockClose : t.workbench.spectrumDockOpen} />
-                    </ShadcnButton>
+                <>
+                  <div className="switch-row">
+                    <span><LineChartOutlined /> <TranslatedText text={t.workbench.spectrumDockToggle} /></span>
+                    <Switch size="small" checked={spectrumDockOpen} onChange={setSpectrumDockOpen} />
+                  </div>
 
-                    <div className="ion-quick-form" style={{marginTop: 0}}>
-                      <ToggleGroup
-                        type="single"
-                        size="xs"
-                        variant="outline"
-                        className="w-full"
+                  <div className="parameter-block ion-query-block">
+                    <div className="ion-quick-form">
+                      <Segmented
+                        size="small"
+                        block
                         value={quickInputMode}
-                        onValueChange={(val) => {
-                          if (val) setQuickInputMode(val as 'peak' | 'range');
-                        }}
-                      >
-                        <ToggleGroupItem value="peak" className="flex-1">
-                          <Crosshair data-icon="inline-start" />
-                          {language === 'zh' ? '单峰' : 'Peak'}
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="range" className="flex-1">
-                          <ScanLine data-icon="inline-start" />
-                          {language === 'zh' ? '区间' : 'Range'}
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                        onChange={(val) => setQuickInputMode(val as 'peak' | 'range')}
+                        options={[
+                          {value: 'peak', label: language === 'zh' ? '单峰' : 'Peak'},
+                          {value: 'range', label: language === 'zh' ? '区间' : 'Range'},
+                        ]}
+                      />
 
                       {quickInputMode === 'peak' ? (
-                        <div className="flex flex-col gap-1.5">
+                        <>
                           <Input
                             size="small"
                             aria-label="m/z"
@@ -810,7 +804,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                               max={quickUnit === 'ppm' ? 500 : 10}
                               step={quickUnit === 'ppm' ? 1 : 0.005}
                               accent="#2d6a5b"
-                              chipColor="#edf5f1"
+                              chipColor="#ffffff"
                               disabled={ionLoading}
                               onChange={setQuickTolerance}
                               onCommit={setQuickTolerance}
@@ -824,7 +818,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                               options={[{value: 'ppm', label: 'ppm'}, {value: 'Da', label: 'Da'}]}
                             />
                           </div>
-                        </div>
+                        </>
                       ) : (
                         <div className="ion-quick-row">
                           <Input
@@ -849,93 +843,93 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                         </div>
                       )}
 
-                      <Button size="small" type="primary" icon={<HeatMapOutlined />} loading={ionLoading} onClick={() => void generateQuickIonHeatmap()}>
+                      <Button size="small" type="primary" block icon={<HeatMapOutlined />} loading={ionLoading} onClick={() => void generateQuickIonHeatmap()}>
                         <TranslatedText text={ionLoading ? t.workbench.ionHeatmapGenerating : t.workbench.ionHeatmapGenerate} />
                       </Button>
                     </div>
-
-                    {ionData && ionBuilt && activeIonChannel && (
-                      <>
-                        {ionData.channels.length > 1 ? (
-                          <div className="ion-control-item">
-                            <span><TranslatedText text={t.workbench.ionHeatmapChannel} /></span>
-                            <Select
-                              size="small"
-                              aria-label={t.workbench.ionHeatmapChannel}
-                              value={ionConfig.channelIndex}
-                              onChange={(channelIndex) => setIonConfig((prev) => ({...prev, channelIndex}))}
-                              options={ionData.channels.map((channel, index) => ({
-                                value: index,
-                                label: `${index + 1}: m/z ${channel.mz} (±${channel.tolerance} ${channel.unit})`,
-                              }))}
-                            />
-                          </div>
-                        ) : (
-                          <div className="ion-active-pill" style={{marginTop: 0}}>
-                            <strong>m/z {activeIonChannel.mz} ± {activeIonChannel.tolerance} {activeIonChannel.unit}</strong>
-                            <span>{ionData.aggregation} · {activeIonChannel.bin_count} bins{ionData.normalization ? ` · ${ionData.normalization}` : ''}</span>
-                          </div>
-                        )}
-                        <div className="ion-colorbar-wrap" style={{marginTop: 2}}>
-                          <div className="ion-colorbar" style={{background: colormapGradientCss(ionConfig.colormap)}} />
-                          <div className="ion-colorbar-labels">
-                            <span>0</span>
-                            <span>{formatIntensity(ionBuilt.stats.vmax)}</span>
-                          </div>
-                          <div className="ion-colorbar-meta">
-                            <span><TranslatedText text={t.workbench.ionHeatmapNonZero(ionBuilt.stats.nonZeroCount.toLocaleString(), ionBuilt.stats.totalCount.toLocaleString())} /></span>
-                            <span><TranslatedText text={t.workbench.ionHeatmapMaxNote(formatIntensity(ionBuilt.stats.max))} /></span>
-                          </div>
-                        </div>
-                        {showIonHeatmap && (
-                          <div className="parameter-block opacity-block" style={{marginTop: 2}}>
-                            <div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div>
-                            <Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} />
-                          </div>
-                        )}
-                        <div className="ion-controls-grid" style={{marginTop: 2}}>
-                          <div className="ion-control-item">
-                            <span><TranslatedText text={t.workbench.ionHeatmapColormap} /></span>
-                            <Select
-                              size="small"
-                              aria-label={t.workbench.ionHeatmapColormap}
-                              value={ionConfig.colormap}
-                              onChange={(colormap: ColormapId) => setIonConfig((prev) => ({...prev, colormap}))}
-                              options={COLORMAP_IDS.map((id) => ({
-                                value: id,
-                                label: id === 'grayscale' ? (language === 'zh' ? '灰度' : 'Grayscale') : id[0].toUpperCase() + id.slice(1),
-                              }))}
-                            />
-                          </div>
-                          <div className="ion-control-item">
-                            <span><TranslatedText text={t.workbench.ionHeatmapScale} /></span>
-                            <Select
-                              size="small"
-                              aria-label={t.workbench.ionHeatmapScale}
-                              value={ionConfig.scaleMode}
-                              onChange={(scaleMode: ScaleMode) => setIonConfig((prev) => ({...prev, scaleMode}))}
-                              options={[
-                                {value: 'p99', label: t.workbench.ionHeatmapScaleP99},
-                                {value: 'linear', label: t.workbench.ionHeatmapScaleLinear},
-                                {value: 'log', label: t.workbench.ionHeatmapScaleLog},
-                              ]}
-                            />
-                          </div>
-                        </div>
-                        <div className="switch-row">
-                          <span><TranslatedText text={t.workbench.ionHeatmapHideZeros} /></span>
-                          <Switch size="small" checked={ionConfig.hideZeros} onChange={(hideZeros) => setIonConfig((prev) => ({...prev, hideZeros}))} />
-                        </div>
-                      </>
-                    )}
-                    {ionError && <Alert type="error" showIcon message={ionError} />}
-                    <div className="ion-section-actions" style={{marginTop: 0}}>
-                      <Button size="small" type="link" onClick={() => setSpectraOpen(true)}>
-                        <TranslatedText text={t.workbench.ionHeatmapOpenSpectra} />
-                      </Button>
-                    </div>
                   </div>
-                </SpotlightCard>
+
+                  {ionData && ionBuilt && activeIonChannel && (
+                    <>
+                      {ionData.channels.length > 1 ? (
+                        <div className="ion-control-item ion-channel-select">
+                          <span><TranslatedText text={t.workbench.ionHeatmapChannel} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapChannel}
+                            value={ionConfig.channelIndex}
+                            onChange={(channelIndex) => setIonConfig((prev) => ({...prev, channelIndex}))}
+                            options={ionData.channels.map((channel, index) => ({
+                              value: index,
+                              label: `${index + 1}: m/z ${channel.mz} (±${channel.tolerance} ${channel.unit})`,
+                            }))}
+                          />
+                        </div>
+                      ) : (
+                        <div className="parameter-block ion-active-summary">
+                          <strong>m/z {activeIonChannel.mz} ± {activeIonChannel.tolerance} {activeIonChannel.unit}</strong>
+                          <span>{ionData.aggregation} · {activeIonChannel.bin_count} bins{ionData.normalization ? ` · ${ionData.normalization}` : ''}</span>
+                        </div>
+                      )}
+                      <div className="ion-colorbar-wrap">
+                        <div className="ion-colorbar" style={{background: colormapGradientCss(ionConfig.colormap)}} />
+                        <div className="ion-colorbar-labels">
+                          <span>0</span>
+                          <span>{formatIntensity(ionBuilt.stats.vmax)}</span>
+                        </div>
+                        <div className="ion-colorbar-meta">
+                          <span><TranslatedText text={t.workbench.ionHeatmapNonZero(ionBuilt.stats.nonZeroCount.toLocaleString(), ionBuilt.stats.totalCount.toLocaleString())} /></span>
+                          <span><TranslatedText text={t.workbench.ionHeatmapMaxNote(formatIntensity(ionBuilt.stats.max))} /></span>
+                        </div>
+                      </div>
+                      {showIonHeatmap && (
+                        <div className="parameter-block opacity-block">
+                          <div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div>
+                          <Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} />
+                        </div>
+                      )}
+                      <div className="ion-controls-grid">
+                        <div className="ion-control-item">
+                          <span><TranslatedText text={t.workbench.ionHeatmapColormap} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapColormap}
+                            value={ionConfig.colormap}
+                            onChange={(colormap: ColormapId) => setIonConfig((prev) => ({...prev, colormap}))}
+                            options={COLORMAP_IDS.map((id) => ({
+                              value: id,
+                              label: id === 'grayscale' ? (language === 'zh' ? '灰度' : 'Grayscale') : id[0].toUpperCase() + id.slice(1),
+                            }))}
+                          />
+                        </div>
+                        <div className="ion-control-item">
+                          <span><TranslatedText text={t.workbench.ionHeatmapScale} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapScale}
+                            value={ionConfig.scaleMode}
+                            onChange={(scaleMode: ScaleMode) => setIonConfig((prev) => ({...prev, scaleMode}))}
+                            options={[
+                              {value: 'p99', label: t.workbench.ionHeatmapScaleP99},
+                              {value: 'linear', label: t.workbench.ionHeatmapScaleLinear},
+                              {value: 'log', label: t.workbench.ionHeatmapScaleLog},
+                            ]}
+                          />
+                        </div>
+                      </div>
+                      <div className="switch-row ion-hide-zeros-row">
+                        <span><TranslatedText text={t.workbench.ionHeatmapHideZeros} /></span>
+                        <Switch size="small" checked={ionConfig.hideZeros} onChange={(hideZeros) => setIonConfig((prev) => ({...prev, hideZeros}))} />
+                      </div>
+                    </>
+                  )}
+                  {ionError && <Alert type="error" showIcon message={ionError} style={{marginTop: 10}} />}
+                  <div className="ion-section-actions">
+                    <Button size="small" type="link" onClick={() => setSpectraOpen(true)}>
+                      <TranslatedText text={t.workbench.ionHeatmapOpenSpectra} />
+                    </Button>
+                  </div>
+                </>
               )}
             </section>
 
@@ -991,48 +985,18 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 reducedMotion={reducedMotion}
               />
               <motion.div className="canvas-toolbar" role="toolbar" aria-label="canvas-toolbar">
-                <GlassSurface
-                  width="max-content"
-                  height="auto"
-                  borderRadius={24}
-                  borderWidth={0.07}
-                  brightness={50}
-                  opacity={0.93}
-                  blur={11}
-                  displace={0.5}
-                  backgroundOpacity={0.1}
-                  saturation={1}
-                  distortionScale={-180}
-                  redOffset={0}
-                  greenOffset={10}
-                  blueOffset={20}
-                  refraction={true}
-                  className="canvas-toolbar-glass"
-                >
+                <div className="canvas-toolbar-surface">
                   <ToolButton icon={<ZoomInOutlined />} label={t.workbench.zoomIn} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-in')} shortcut="+" />
                   <ToolButton icon={<ZoomOutOutlined />} label={t.workbench.zoomOut} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-out')} shortcut="−" />
                   <ToolButton icon={<CompressOutlined />} label={t.workbench.fit} onClick={() => dispatchCanvasEvent('spatialbridge-fit')} shortcut="H" />
                   <ToolButton icon={<AimOutlined />} label={selectedSpot ? t.workbench.focusSpot : t.workbench.locateArea} onClick={() => dispatchCanvasEvent('spatialbridge-locate')} shortcut="L" />
-                </GlassSurface>
+                </div>
               </motion.div>
               {((showPits && maldiAvailable) || (showGrid && gridPoints.length > 0)) && <div className="canvas-legend">
-                <GlassSurface
-                  width="max-content"
-                  height="auto"
-                  borderRadius={12}
-                  borderWidth={0.07}
-                  brightness={50}
-                  opacity={0.93}
-                  blur={11}
-                  displace={0.5}
-                  backgroundOpacity={0.12}
-                  saturation={1}
-                  distortionScale={-120}
-                  className="canvas-legend-glass"
-                >
+                <div className="canvas-legend-surface">
                   {showPits && maldiAvailable && <span className="legend-item"><i className="legend-line legend-confirmed" /><TranslatedText text={t.workbench.legendDetected} /></span>}
                   {showGrid && gridPoints.length > 0 && <span className="legend-item"><i className="legend-line legend-candidate" /><TranslatedText text={t.workbench.legendGrid} /></span>}
-                </GlassSurface>
+                </div>
               </div>}
               <div className="canvas-statusbar">
                 <span className="scale-readout">{reliableScale && scaleDistance > 0 && <i className="scale-line" style={{width: `${scaleBarWidth}px`}} />}<TranslatedText text={scaleText} /></span>

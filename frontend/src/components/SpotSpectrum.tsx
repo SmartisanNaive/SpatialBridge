@@ -1,13 +1,11 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Alert, Button as AntButton, Space, Spin, Table} from 'antd';
-import {Flame} from 'lucide-react';
+import {Alert, Button, Space, Spin, Table} from 'antd';
+import {HeatMapOutlined} from '@ant-design/icons';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
 import {formatIntensity} from '../ionHeatmap';
 import {detectTopPeaks, formatMz} from '../spectrumUtils';
 import {SpectrumPlot} from './SpectrumPlot';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
 
 type Spectrum = {spot_id: number; mz: number[]; intensities: number[]};
 
@@ -61,9 +59,9 @@ export function SpotSpectrum({
 
   return (
     <div className="inspector-section spot-spectrum" data-spot-id={spotId}>
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="inspector-label" style={{marginBottom: 0}}>{text('该点质谱', 'Spot mass spectrum')}</div>
-        {data && <Badge variant="secondary">{data.mz.length.toLocaleString()} {text('峰', 'peaks')}</Badge>}
+      <div className="inspector-section-head">
+        <div className="inspector-label">{text('该点质谱', 'Spot mass spectrum')}</div>
+        {data && <span className="inspector-meta">{data.mz.length.toLocaleString()} {text('峰', 'peaks')}</span>}
       </div>
 
       {state.loading && (
@@ -76,7 +74,7 @@ export function SpotSpectrum({
       {state.error != null && (
         <div className="flex flex-col gap-2">
           <Alert type="warning" showIcon message={text('该点光谱暂不可用', 'Spot spectrum unavailable')} description={errorText(state.error, language)} />
-          <AntButton size="small" onClick={onOpenData}>{text('检查或关联完整 SBD', 'Check or attach full SBD')}</AntButton>
+          <Button size="small" onClick={onOpenData}>{text('检查或关联完整 SBD', 'Check or attach full SBD')}</Button>
         </div>
       )}
 
@@ -97,8 +95,8 @@ export function SpotSpectrum({
           />
 
           {topPeaks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[11px] text-muted-foreground mr-0.5">{text('主峰:', 'Peaks:')}</span>
+            <div className="spot-peaks-row">
+              <span className="spot-peaks-label">{text('主峰:', 'Peaks:')}</span>
               {topPeaks.map((pk) => (
                 <button
                   key={pk.index}
@@ -117,14 +115,12 @@ export function SpotSpectrum({
           )}
 
           {selectedPeak && (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/60 px-2.5 py-1.5 text-xs">
-              <div className="min-w-0">
-                <strong className="font-semibold text-foreground">m/z {formatMz(selectedPeak.mz, 5)}</strong>
-                <span className="ml-2 text-muted-foreground">{formatIntensity(selectedPeak.intensity)}</span>
-              </div>
+            <div className="inspector-value is-selected">
+              <span>
+                m/z {formatMz(selectedPeak.mz, 5)} · {formatIntensity(selectedPeak.intensity)}
+              </span>
               {canOverlay && onMapPeak && (
-                <Button size="xs" onClick={() => onMapPeak(selectedPeak.mz)}>
-                  <Flame data-icon="inline-start" />
+                <Button size="small" type="link" icon={<HeatMapOutlined />} style={{height: 'auto', padding: 0}} onClick={() => onMapPeak(selectedPeak.mz)}>
                   {text('画热图', 'Map')}
                 </Button>
               )}
@@ -132,14 +128,14 @@ export function SpotSpectrum({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <AntButton size="small" onClick={() => setShowTable((v) => !v)}>
+            <Button size="small" onClick={() => setShowTable((v) => !v)}>
               {showTable ? text('收起明细表', 'Hide table') : text('查看峰值表', 'Peak table')}
-            </AntButton>
+            </Button>
             <div className="flex items-center gap-1">
-              <AntButton size="small" onClick={exportCsv}>{text('导出 CSV', 'CSV')}</AntButton>
-              <AntButton size="small" type="link" disabled={state.loading} onClick={() => setRevision((v) => v + 1)}>
+              <Button size="small" onClick={exportCsv}>{text('导出 CSV', 'CSV')}</Button>
+              <Button size="small" type="link" disabled={state.loading} onClick={() => setRevision((v) => v + 1)}>
                 {text('刷新', 'Reload')}
-              </AntButton>
+              </Button>
             </div>
           </div>
 

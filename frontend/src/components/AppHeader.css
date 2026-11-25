@@ -10,9 +10,7 @@
   height: var(--app-header-height);
   min-height: var(--app-header-height);
   padding: 0 20px;
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: #ffffff;
   border-bottom: 1px solid var(--line, #dce5e1);
 }
 
@@ -162,7 +160,7 @@
   flex: 0 0 auto;
   height: 22px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -184,7 +182,6 @@
 
 .app-header__status--processing .app-header__status-dot {
   background: #2d6a5b;
-  animation: app-status-pulse 1.6s ease-in-out infinite;
 }
 
 .app-header__status--queued {
@@ -215,11 +212,6 @@
 
 .app-header__status--warning .app-header__status-dot {
   background: #d08b3b;
-}
-
-@keyframes app-status-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.82); }
 }
 
 .app-header__center {
@@ -283,7 +275,7 @@
   height: 30px;
   padding: 0 11px;
   border: 1px solid #cde4d9;
-  border-radius: 999px;
+  border-radius: 6px;
   background: #edf6f2;
   color: #1f5749;
   font-size: 12px;
@@ -305,7 +297,6 @@
 
 .app-header__live-pill .app-header__status-dot {
   background: #2d6a5b;
-  animation: app-status-pulse 1.6s ease-in-out infinite;
 }
 
 /* Responsive behavior */

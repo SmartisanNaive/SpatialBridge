@@ -1,18 +1,14 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Input, Select, Spin, Switch, Typography} from 'antd';
+import {Alert, Button, Divider, Input, Segmented, Select, Spin, Switch, Typography} from 'antd';
 import {
-  Activity,
-  ChevronDown,
-  ChevronUp,
-  Crosshair,
-  Layers,
-  Move,
-  RotateCcw,
-  ScanLine,
-  SlidersHorizontal,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+  LineChartOutlined,
+  ReloadOutlined,
+  SlidersOutlined,
+  UpOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
+} from '@ant-design/icons';
+import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
 import type {IonExtractionResult} from '../ionHeatmap';
@@ -24,10 +20,6 @@ import {
 } from '../spectrumUtils';
 import ScrubField from './ScrubField';
 import {SpectrumPlot, type SpectrumInteractionMode, type SpectrumWindowHighlight} from './SpectrumPlot';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
-import {Separator} from '@/components/ui/separator';
-import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
 import './SpectrumDock.css';
 
 type MeanMeta = {id: string; region_id: string; normalization_id: string | null};
@@ -92,6 +84,7 @@ export function SpectrumDock({
   onOpenAdvanced,
 }: SpectrumDockProps) {
   const {t, language} = useI18n();
+  const reducedMotion = useReducedMotion();
   const text = (zh: string, en: string) => (language === 'zh' ? zh : en);
 
   const [summary, setSummary] = useState<SpectraSummary | null>(null);
@@ -170,9 +163,10 @@ export function SpectrumDock({
 
   // Trigger OpenSeadragon resize when dock expands or collapses.
   useEffect(() => {
-    const id = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+    const delay = reducedMotion ? 20 : 260;
+    const id = window.setTimeout(() => window.dispatchEvent(new Event('resize')), delay);
     return () => window.clearTimeout(id);
-  }, [open]);
+  }, [open, reducedMotion]);
 
   const topPeaks = useMemo(() => {
     if (!spectrum?.mz.length) return [];
@@ -265,21 +259,21 @@ export function SpectrumDock({
             style={{background: 'transparent', border: 0, cursor: 'pointer', padding: 0}}
             onClick={() => onToggleOpen(!open)}
           >
-            <Activity size={15} />
+            <LineChartOutlined />
             <span>{t.workbench.spectrumDockTitle}</span>
           </button>
           {summary?.mz_min != null && summary?.mz_max != null && (
-            <Badge variant="secondary">
+            <span className="spectrum-dock-meta">
               {summary.mz_min.toFixed(0)}–{summary.mz_max.toFixed(0)} m/z · {summary.mz_count?.toLocaleString()} bins
-            </Badge>
+            </span>
           )}
           {activeChannel && (
-            <Badge variant="outline">
+            <span className="spectrum-dock-active">
               {text('当前热图', 'Active')}: {formatMz(activeChannel.mz, 4)} ± {activeChannel.tolerance} {activeChannel.unit}
-            </Badge>
+            </span>
           )}
           {ionLoading && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="spectrum-dock-meta">
               <Spin size="small" />
               {text('正在更新热图…', 'Updating heatmap…')}
             </span>
@@ -287,19 +281,34 @@ export function SpectrumDock({
         </div>
 
         <div className="spectrum-dock-bar-right">
-          <Button variant="ghost" size="xs" onClick={onOpenAdvanced}>
-            <SlidersHorizontal data-icon="inline-start" />
+          <Button size="small" type="text" icon={<SlidersOutlined />} onClick={onOpenAdvanced}>
             {text('高级 / CSV 导出', 'Advanced / CSV')}
           </Button>
-          <Button variant="secondary" size="xs" onClick={() => onToggleOpen(!open)}>
-            {open ? <ChevronDown data-icon="inline-start" /> : <ChevronUp data-icon="inline-start" />}
+          <Button
+            size="small"
+            icon={<UpOutlined className={`spectrum-dock-chevron${open ? ' is-open' : ''}`} />}
+            onClick={() => onToggleOpen(!open)}
+          >
             {open ? t.workbench.spectrumDockClose : t.workbench.spectrumDockOpen}
           </Button>
         </div>
       </div>
 
-      {open && (
-        <div className="spectrum-dock-body">
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="spectrum-dock-body"
+            initial={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
+            animate={reducedMotion ? {opacity: 1} : {height: 'auto', opacity: 1}}
+            exit={reducedMotion ? {opacity: 0} : {height: 0, opacity: 0}}
+            transition={{
+              height: {duration: reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1]},
+              opacity: {duration: reducedMotion ? 0 : 0.18, ease: 'easeOut'},
+            }}
+            onAnimationComplete={() => window.dispatchEvent(new Event('resize'))}
+            style={{overflow: 'hidden'}}
+          >
+            <div className="spectrum-dock-body">
           <div className="spectrum-dock-toolbar">
             <div className="spectrum-dock-group">
               {meanOptions.length > 0 && (
@@ -313,38 +322,20 @@ export function SpectrumDock({
                 />
               )}
 
-              <ToggleGroup
-                type="single"
-                size="xs"
-                variant="outline"
+              <Segmented
+                size="small"
                 value={interactionMode}
-                onValueChange={(val) => {
-                  if (val) setInteractionMode(val as SpectrumInteractionMode);
-                }}
-              >
-                <ToggleGroupItem value="peak" aria-label={t.workbench.spectrumModePeak}>
-                  <Crosshair data-icon="inline-start" />
-                  {t.workbench.spectrumModePeak}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="range" aria-label={t.workbench.spectrumModeRange}>
-                  <ScanLine data-icon="inline-start" />
-                  {t.workbench.spectrumModeRange}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="pan" aria-label={t.workbench.spectrumModePan}>
-                  <Move data-icon="inline-start" />
-                  {t.workbench.spectrumModePan}
-                </ToggleGroupItem>
-              </ToggleGroup>
+                onChange={(val) => setInteractionMode(val as SpectrumInteractionMode)}
+                options={[
+                  {value: 'peak', label: t.workbench.spectrumModePeak},
+                  {value: 'range', label: t.workbench.spectrumModeRange},
+                ]}
+              />
 
-              <div className="inline-flex items-center gap-1">
-                <Button variant="outline" size="icon-xs" onClick={() => zoomSpectrum(0.5)} title={text('放大 m/z', 'Zoom in m/z')}>
-                  <ZoomIn />
-                </Button>
-                <Button variant="outline" size="icon-xs" onClick={() => zoomSpectrum(2)} title={text('缩小 m/z', 'Zoom out m/z')}>
-                  <ZoomOut />
-                </Button>
-                <Button variant="outline" size="xs" onClick={resetSpectrumZoom}>
-                  <RotateCcw data-icon="inline-start" />
+              <div className="spectrum-dock-zoom-btns">
+                <Button size="small" icon={<ZoomInOutlined />} onClick={() => zoomSpectrum(0.5)} title={text('放大 m/z', 'Zoom in m/z')} />
+                <Button size="small" icon={<ZoomOutOutlined />} onClick={() => zoomSpectrum(2)} title={text('缩小 m/z', 'Zoom out m/z')} />
+                <Button size="small" icon={<ReloadOutlined />} onClick={resetSpectrumZoom}>
                   {t.workbench.spectrumResetZoom}
                 </Button>
               </div>
@@ -361,7 +352,7 @@ export function SpectrumDock({
                 max={unit === 'ppm' ? 500 : 10}
                 step={unit === 'ppm' ? 1 : 0.005}
                 accent="#2d6a5b"
-                chipColor="#edf5f1"
+                chipColor="#ffffff"
                 onChange={onToleranceChange}
                 onCommit={onToleranceChange}
               />
@@ -384,9 +375,8 @@ export function SpectrumDock({
                 ]}
                 aria-label={text('窗口内聚合', 'Window aggregation')}
               />
-              <Separator orientation="vertical" className="h-5" />
-              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                <Layers size={13} />
+              <Divider type="vertical" style={{marginInline: 2, height: 16}} />
+              <label className="spectrum-dock-append">
                 <span>{t.workbench.spectrumAppendChannel}</span>
                 <Switch size="small" checked={appendMode} onChange={setAppendMode} />
               </label>
@@ -427,7 +417,7 @@ export function SpectrumDock({
                 onPressEnter={applyManualRange}
                 aria-label={text('起始 m/z', 'Min m/z')}
               />
-              <span className="text-xs text-muted-foreground">–</span>
+              <span className="spectrum-dock-sep">–</span>
               <Input
                 size="small"
                 className="spectrum-dock-range-input"
@@ -437,7 +427,7 @@ export function SpectrumDock({
                 onPressEnter={applyManualRange}
                 aria-label={text('结束 m/z', 'Max m/z')}
               />
-              <Button size="xs" variant="outline" disabled={!canOverlay} onClick={applyManualRange}>
+              <Button size="small" disabled={!canOverlay} onClick={applyManualRange}>
                 {t.workbench.spectrumRangeApply}
               </Button>
             </div>
@@ -466,8 +456,10 @@ export function SpectrumDock({
               onSelectRange={handleSelectRange}
             />
           )}
-        </div>
-      )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

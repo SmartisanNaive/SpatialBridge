@@ -38,17 +38,18 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
-.canvas-legend .canvas-legend-glass {
-  color-scheme: dark;
-  color: #e0ebe5;
-}
-
-.canvas-legend-glass > .glass-surface__content {
+.canvas-legend .canvas-legend-surface {
+  display: flex;
+  align-items: center;
   gap: 14px;
-  padding: 10px 13px;
+  padding: 8px 12px;
+  color: #e0ebe5;
+  background: rgba(18, 25, 23, 0.92);
+  border: 1px solid rgba(208, 230, 220, 0.16);
+  border-radius: 8px;
 }
 
 .canvas-legend .legend-item {
@@ -56,7 +57,6 @@
   white-space: nowrap;
   font-size: 11px;
   font-weight: 500;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, .65);
 }
 
 /* Point-state legends apply only when individual spots are readable. */

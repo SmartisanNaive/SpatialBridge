@@ -34,13 +34,45 @@
   white-space: nowrap;
 }
 
+.spectrum-dock-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #71827b;
+  font-variant-numeric: tabular-nums;
+}
+
+.spectrum-dock-active {
+  font-size: 11px;
+  font-weight: 500;
+  color: #265749;
+  font-variant-numeric: tabular-nums;
+  padding-left: 8px;
+  border-left: 1px solid #d4e2dc;
+}
+
 .spectrum-dock-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 14px 12px;
+  padding: 9px 14px 12px;
   border-top: 1px solid #e2ece7;
-  background: #ffffff;
+  background: #f8faf9;
+}
+
+.spectrum-dock-chevron {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spectrum-dock-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spectrum-dock-chevron {
+    transition: none;
+  }
 }
 
 .spectrum-dock-toolbar {
@@ -54,14 +86,34 @@
 .spectrum-dock-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
+}
+
+.spectrum-dock-zoom-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spectrum-dock-append {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #556860;
+  cursor: pointer;
+}
+
+.spectrum-dock-sep {
+  font-size: 11px;
+  color: #7c8d86;
 }
 
 .spectrum-dock-peaks {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: thin;
@@ -70,7 +122,7 @@
 .spectrum-dock-peaks-label {
   flex: 0 0 auto;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   color: #62736c;
 }
 
@@ -80,28 +132,34 @@
   align-items: center;
   gap: 4px;
   height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid #d2e3dc;
-  background: #f4faf7;
-  color: #214a3e;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid #d6e3dd;
+  background: #ffffff;
+  color: #2d4c41;
   font-size: 11px;
   font-weight: 450;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.spectrum-peak-chip:hover {
-  background: #e3f2eb;
-  border-color: #2d6a5b;
-  transform: translateY(-1px);
+.spectrum-peak-chip:hover:not(:disabled) {
+  background: #eaf4ef;
+  border-color: #9ec4b6;
+  color: #1f4c3f;
 }
 
 .spectrum-peak-chip.is-active {
-  background: #2d6a5b;
+  background: #e3f2eb;
   border-color: #2d6a5b;
-  color: #ffffff;
+  color: #1f4c3f;
+  font-weight: 550;
+}
+
+.spectrum-peak-chip:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 
 .spectrum-dock-range-bar {
@@ -117,11 +175,11 @@
 
 .sb-scrub-chip.scrub-field {
   --sf-w: 110px;
-  --sf-h: 26px;
-  --sf-fs: 11px;
-  --sf-r: 7px;
+  --sf-h: 24px;
+  --sf-fs: 11.5px;
+  --sf-r: 6px;
   color: #1e2a28;
-  border: 1px solid #cfe0d8;
+  border: 1px solid #d9e4df;
 }
 
 .sb-scrub-chip .scrub-field__handle {

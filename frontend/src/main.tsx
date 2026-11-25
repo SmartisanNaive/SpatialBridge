@@ -1,8 +1,7 @@
 import React, {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import ReactDOM from 'react-dom/client';
-import {ConfigProvider} from 'antd';
+import {ConfigProvider, Spin} from 'antd';
 import {AnimatePresence, motion} from 'motion/react';
-import GradientASCII from './components/GradientASCII';
 import {parseRoute} from './flow';
 import type {AppRoute} from './flow';
 import type {Project, DemoInfo} from './types';
@@ -214,7 +213,10 @@ function RedesignedApp() {
 
   const routeLoading = (
     <div className="route-loading" role="status" aria-busy="true" aria-label={t.main.loadingProject}>
-      <GradientASCII />
+      <div className="route-loading-inner">
+        <Spin />
+        <span>{t.main.loadingProject}</span>
+      </div>
     </div>
   );
   let content: React.ReactNode;

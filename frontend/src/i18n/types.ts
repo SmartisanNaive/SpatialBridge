@@ -101,7 +101,6 @@ export interface Translations {
     chunkUploadFailed: string;
   };
   history: {
-    kicker: string;
     title: string;
     cards: string;
     list: string;
@@ -278,7 +277,6 @@ export interface Translations {
     failedReadSpot: (err: string) => string;
     selectPngOnly: string;
     ionHeatmapTitle: string;
-    ionHeatmapBadge: string;
     ionHeatmapToggle: string;
     ionHeatmapGenerate: string;
     ionHeatmapGenerating: string;
@@ -303,11 +301,11 @@ export interface Translations {
     ionHeatmapSpotDesc: string;
     ionHeatmapNoSpotValue: string;
     spectrumDockTitle: string;
+    spectrumDockToggle: string;
     spectrumDockOpen: string;
     spectrumDockClose: string;
     spectrumModePeak: string;
     spectrumModeRange: string;
-    spectrumModePan: string;
     spectrumResetZoom: string;
     spectrumTopPeaks: string;
     spectrumAppendChannel: string;

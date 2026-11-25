@@ -11,7 +11,7 @@ import {
 import {useI18n} from '../i18n';
 import './SpectrumPlot.css';
 
-export type SpectrumInteractionMode = 'peak' | 'range' | 'pan';
+export type SpectrumInteractionMode = 'peak' | 'range';
 
 export type SpectrumWindowHighlight = {
   mzMin: number;
@@ -327,15 +327,6 @@ export function SpectrumPlot({
         moved: false,
       };
       setBrush({startMz: cursorMz, currentMz: cursorMz});
-    } else if (interactionMode === 'pan') {
-      dragRef.current = {
-        kind: 'pan',
-        pointerId: event.pointerId,
-        startX: clampedPx,
-        startMz: cursorMz,
-        startRange: activeRange,
-        moved: false,
-      };
     } else {
       dragRef.current = {
         kind: 'pan',
@@ -411,11 +402,7 @@ export function SpectrumPlot({
     }
   };
 
-  const cursorStyle = interactionMode === 'range'
-    ? 'crosshair'
-    : interactionMode === 'pan'
-      ? 'grab'
-      : 'pointer';
+  const cursorStyle = interactionMode === 'range' ? 'crosshair' : 'pointer';
 
   const spanDecimals = activeRange.max - activeRange.min < 5 ? 4 : 2;
 
@@ -540,9 +527,7 @@ export function SpectrumPlot({
             <div className="spectrum-plot-hint">
               {interactionMode === 'range'
                 ? text('拖拽框选 m/z 区间 · 滚轮缩放', 'Drag to brush m/z range · Wheel to zoom')
-                : interactionMode === 'pan'
-                  ? text('拖拽平移 · 滚轮缩放 · 双击复原', 'Drag to pan · Wheel to zoom · Double-click reset')
-                  : text('点击峰值生成热图 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Shift+Drag range · Wheel zoom')}
+                : text('点击峰值生成热图 · 拖拽平移 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Drag to pan · Shift+Drag range · Wheel zoom')}
             </div>
           </>
         ) : (

@@ -11,7 +11,6 @@ import {
 } from '@ant-design/icons';
 import {AppHeader} from './AppHeader';
 import HistoryProjects from './HistoryProjects';
-import LetterGlitch from './LetterGlitch';
 import StatusMark, {type MarkStatus} from './StatusMark';
 import {projectName, projectStatusLabel} from '../flow';
 import {sha256Hex} from '../hash';
@@ -575,7 +574,6 @@ export function ProjectHome({
 
   return (
     <Layout className="app project-home-app">
-      <LetterGlitch />
       <AppHeader
         sticky
         tagline={t.home.brandSubtitle}
@@ -624,7 +622,7 @@ export function ProjectHome({
                           <span title={file.name} style={{fontWeight: 500}}>{file.name}</span>
                           <span style={{color: '#8c9c96', fontSize: 10}}>{(file.size / 1024 / 1024).toFixed(1)} MB</span>
                           <span className="upload-file-state" data-status={mark.status}><TranslatedText text={mark.label} /></span>
-                          {sizeDiff > 0 && <span className="lens-tag"><TranslatedText text={t.home.optimizedSaving(sizeDiff)} /></span>}
+                          {sizeDiff > 0 && <span className="upload-saving-tag"><TranslatedText text={t.home.optimizedSaving(sizeDiff)} /></span>}
                         </div>
                         {percent != null && <Progress percent={percent} size="small" showInfo={false} strokeColor="#2d6a5b" />}
                       </div>
