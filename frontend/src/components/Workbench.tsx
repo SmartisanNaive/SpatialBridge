@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AnimatePresence, LayoutGroup, motion} from 'motion/react';
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   Drawer,
   Dropdown,
   Input,
+  Select,
   Spin,
   Slider,
   Switch,
@@ -23,7 +24,6 @@ import {
   CompressOutlined,
   DownloadOutlined,
   FileSearchOutlined,
-  FolderOpenOutlined,
   HeatMapOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -33,7 +33,6 @@ import {
   SwapOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
-  UploadOutlined,
 } from '@ant-design/icons';
 import {projectName, selectInitialViewport} from '../flow';
 import {AppHeader} from './AppHeader';
@@ -50,12 +49,10 @@ import type {
   GridPoint,
   SpotOverlayResponse,
   NearestSpot,
-  HeatmapInfo,
   HeatmapColors,
 } from '../types';
 import {apiUrl, apiFetch, errorText} from '../api';
 import {
-  heatmapOrientation,
   spotNumber,
   manualPointsFromView,
   methodLabel,
@@ -66,6 +63,18 @@ import {TranslatedText, useI18n} from '../i18n';
 import {CanvasViewer} from './CanvasViewer';
 import {SpectraPanel} from './SpectraPanel';
 import {SpotSpectrum} from './SpotSpectrum';
+import {
+  buildIonHeatmapColors,
+  COLORMAP_IDS,
+  colormapGradientCss,
+  formatIntensity,
+  type ColormapId,
+  type IonExtractionResult,
+  type IonHeatmapConfig,
+  type ScaleMode,
+} from '../ionHeatmap';
+
+const EMPTY_HEATMAP_COLORS: HeatmapColors = new Map();
 
 export function ToolButton({
   icon,
@@ -111,17 +120,24 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   const [showGrid, setShowGrid] = useState(true);
   const [showPits, setShowPits] = useState(true);
   const [overlayOpacity, setOverlayOpacity] = useState(86);
-  const [heatmap, setHeatmap] = useState<HeatmapInfo | null>(null);
-  const [heatmapColors, setHeatmapColors] = useState<HeatmapColors>(() => new Map());
-  const [heatmapFile, setHeatmapFile] = useState<File | null>(null);
-  const [heatmapLabel, setHeatmapLabel] = useState('');
-  const [heatmapError, setHeatmapError] = useState('');
-  const [heatmapLoading, setHeatmapLoading] = useState(false);
-  const [heatmapUploading, setHeatmapUploading] = useState(false);
-  const [heatmapVersion, setHeatmapVersion] = useState(0);
-  const [showHeatmap, setShowHeatmap] = useState(true);
   const [heatmapOpacity, setHeatmapOpacity] = useState(75);
-  const heatmapUploadToken = useRef(0);
+  const [spectraAvailable, setSpectraAvailable] = useState<boolean | null>(null);
+  const [spectraVersion, setSpectraVersion] = useState(0);
+  const [ionData, setIonData] = useState<IonExtractionResult | null>(null);
+  const [ionConfig, setIonConfig] = useState<IonHeatmapConfig>({
+    channelIndex: 0,
+    colormap: 'viridis',
+    scaleMode: 'p99',
+    hideZeros: false,
+  });
+  const [showIonHeatmap, setShowIonHeatmap] = useState(false);
+  const [ionLoading, setIonLoading] = useState(false);
+  const [ionError, setIonError] = useState('');
+  const [quickMz, setQuickMz] = useState('726.5025');
+  const [quickTolerance, setQuickTolerance] = useState('5');
+  const [quickUnit, setQuickUnit] = useState<'ppm' | 'Da'>('ppm');
+  const [quickExtractorOpen, setQuickExtractorOpen] = useState(false);
+  const ionRequestRef = useRef(0);
   const [mode, setMode] = useState<ViewMode>('single');
   const [comparePosition, setComparePosition] = useState(50);
   const [swapLayers, setSwapLayers] = useState(false);
@@ -188,65 +204,82 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   }, [maldiAvailable, mapping?.detected_pit_count, mapping?.primary_raster, messageApi, project?.id, project?.status]);
 
   useEffect(() => {
-    heatmapUploadToken.current += 1;
-    setHeatmapFile(null);
-    setHeatmapLabel('');
-    setHeatmapUploading(false);
-    return () => { heatmapUploadToken.current += 1; };
+    ionRequestRef.current += 1;
+    setIonData(null);
+    setShowIonHeatmap(false);
+    setIonLoading(false);
+    setIonError('');
+    setQuickExtractorOpen(false);
+    setIonConfig({channelIndex: 0, colormap: 'viridis', scaleMode: 'p99', hideZeros: false});
+    return () => {
+      ionRequestRef.current += 1;
+    };
   }, [project.id]);
 
   useEffect(() => {
     let active = true;
-    setHeatmap(null);
-    setHeatmapColors(new Map());
-    setHeatmapError('');
-    if (project.status !== 'ready') {
-      setHeatmapLoading(false);
+    if (project.status !== 'ready' || !maldiAvailable) {
+      setSpectraAvailable(null);
       return () => { active = false; };
     }
-    setHeatmapLoading(true);
-    const path = `/projects/${encodeURIComponent(project.id)}/heatmap`;
-    apiFetch<HeatmapInfo>(path).then(async (info) => {
-      if (!active) return;
-      setHeatmap(info);
-      if (!info.available) return;
-      const response = await apiFetch<{items: Array<[number, number, number, number]>}>(`${path}/colors?raster=${encodeURIComponent(mapping?.primary_raster ?? 0)}`);
-      if (!active) return;
-      const colors: HeatmapColors = new Map();
-      for (const [id, r, g, b] of response.items) {
-        if ([id, r, g, b].every(Number.isFinite) && [r, g, b].every((value) => value >= 0 && value <= 255)) {
-          colors.set(id, `rgb(${r}, ${g}, ${b})`);
-        }
-      }
-      setHeatmapColors(colors);
-    }).catch((error) => {
-      if (active) setHeatmapError(t.workbench.failedLoadHeatmap(errorText(error, language)));
-    }).finally(() => { if (active) setHeatmapLoading(false); });
+    apiFetch<{available?: boolean}>(`/projects/${encodeURIComponent(project.id)}/spectra`)
+      .then((res) => { if (active) setSpectraAvailable(Boolean(res.available)); })
+      .catch(() => { if (active) setSpectraAvailable(null); });
     return () => { active = false; };
-  }, [project.id, project.status, mapping?.primary_raster, heatmapVersion]);
+  }, [project.id, project.status, maldiAvailable, spectraVersion]);
 
-  const uploadHeatmap = async () => {
-    if (!heatmapFile || heatmapUploading) return;
-    if (heatmapFile.type !== 'image/png' && !/\.png$/i.test(heatmapFile.name)) {
-      setHeatmapError(t.workbench.selectPngOnly);
+  const ionBuilt = useMemo(
+    () => (ionData ? buildIonHeatmapColors(ionData, ionConfig, mapping?.primary_raster ?? 0) : null),
+    [ionData, ionConfig, mapping?.primary_raster],
+  );
+  const canvasShowHeatmap = Boolean(showIonHeatmap && ionBuilt);
+  const canvasHeatmapColors = ionBuilt ? ionBuilt.colors : EMPTY_HEATMAP_COLORS;
+  const activeIonChannel = ionData ? (ionData.channels[ionConfig.channelIndex] ?? ionData.channels[0]) : undefined;
+
+  const handleApplyIonHeatmap = (data: IonExtractionResult, channelIndex: number) => {
+    const safeIdx = Math.min(Math.max(0, channelIndex), Math.max(0, data.channels.length - 1));
+    setIonData(data);
+    setIonConfig((prev) => ({...prev, channelIndex: safeIdx}));
+    setShowIonHeatmap(true);
+    setQuickExtractorOpen(false);
+    setIonError('');
+    setSpectraOpen(false);
+    const channel = data.channels[safeIdx];
+    if (channel) {
+      setQuickMz(String(channel.mz));
+      setQuickTolerance(String(channel.tolerance));
+      setQuickUnit(channel.unit);
+      messageApi.success(t.workbench.ionHeatmapApplied(`${channel.mz} (±${channel.tolerance} ${channel.unit})`));
+    }
+  };
+
+  const generateQuickIonHeatmap = async () => {
+    const mzVal = Number(quickMz.trim());
+    const tolVal = Number(quickTolerance.trim());
+    if (!Number.isFinite(mzVal) || mzVal <= 0 || !Number.isFinite(tolVal) || tolVal < 0) {
+      setIonError(language === 'zh' ? '请输入有效的正数 m/z 和非负容差。' : 'Enter a positive m/z and nonnegative tolerance.');
       return;
     }
-    const token = ++heatmapUploadToken.current;
-    setHeatmapUploading(true);
-    setHeatmapError('');
-    const data = new FormData();
-    data.append('file', heatmapFile);
-    if (heatmapLabel.trim()) data.append('label', heatmapLabel.trim());
+    const token = ++ionRequestRef.current;
+    setIonLoading(true);
+    setIonError('');
     try {
-      await apiFetch(`/projects/${encodeURIComponent(project.id)}/heatmap`, {method: 'POST', body: data});
-      if (token !== heatmapUploadToken.current) return;
-      setHeatmapFile(null);
-      setShowHeatmap(true);
-      setHeatmapVersion((version) => version + 1);
+      const result = await apiFetch<IonExtractionResult>(`/projects/${encodeURIComponent(project.id)}/spectra/ions`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          targets: [{mz: mzVal, tolerance: tolVal, unit: quickUnit}],
+          aggregation: 'sum',
+          normalization: null,
+          region: null,
+        }),
+      });
+      if (token !== ionRequestRef.current) return;
+      handleApplyIonHeatmap(result, 0);
     } catch (error) {
-      if (token === heatmapUploadToken.current) setHeatmapError(t.workbench.failedRegHeatmap(errorText(error, language)));
+      if (token === ionRequestRef.current) setIonError(t.workbench.ionHeatmapFailed(errorText(error, language)));
     } finally {
-      if (token === heatmapUploadToken.current) setHeatmapUploading(false);
+      if (token === ionRequestRef.current) setIonLoading(false);
     }
   };
 
@@ -592,7 +625,20 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
       />
 
       <Drawer title={language === 'zh' ? '光谱数据' : 'Spectral data'} open={spectraOpen} onClose={() => setSpectraOpen(false)} width={760} destroyOnClose>
-        {spectraOpen && <SpectraPanel key={project.id} projectId={project.id} />}
+        {spectraOpen && (
+          <SpectraPanel
+            key={project.id}
+            projectId={project.id}
+            initialIons={ionData}
+            activeChannelIndex={ionConfig.channelIndex}
+            canOverlay={maldiAvailable}
+            onApplyIonHeatmap={handleApplyIonHeatmap}
+            onSourceReady={(available) => {
+              setSpectraAvailable(available);
+              if (available) setSpectraVersion((v) => v + 1);
+            }}
+          />
+        )}
       </Drawer>
 
       <div className="workspace-body">
@@ -644,31 +690,154 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
             </section>
 
             <section className="control-section">
-              <div className="section-heading"><span><TranslatedText text={t.workbench.maldiHeatmap} /></span></div>
-              {heatmapUploading ? <div className="sidebar-empty-note"><TranslatedText text={t.workbench.heatmapUploading} /></div> : heatmapLoading ? <div className="sidebar-empty-note"><TranslatedText text={t.workbench.heatmapLoading} /></div> : heatmap?.available ? (
-                <div className="sidebar-empty-note">
-                  <TranslatedText text={heatmap.label || heatmap.filename || t.workbench.heatmapPng} />
-                </div>
-              ) : <div className="sidebar-empty-note"><TranslatedText text={heatmap?.warning || t.workbench.noHeatmap} /></div>}
-              {heatmapError && <Alert type="error" showIcon message={heatmapError} />}
-              {heatmap?.available && <>
-                <div className="switch-row"><span><HeatMapOutlined /> <TranslatedText text={t.workbench.showHeatmap} /></span><Switch size="small" checked={showHeatmap} onChange={setShowHeatmap} disabled={!heatmapColors.size} /></div>
-                <div className="parameter-block opacity-block"><div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div><Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} /></div>
-              </>}
-              <Collapse className="sidebar-collapse" ghost items={[{
-                key: 'upload',
-                label: heatmap?.available ? t.workbench.replaceHeatmap : t.workbench.addHeatmap,
-                children: <>
-                  <label className={`heatmap-file-picker${heatmapUploading ? ' is-disabled' : ''}`}>
-                    <input key={`${project.id}-${heatmapVersion}`} type="file" accept="image/png,.png" aria-label={t.workbench.selectPngHeatmap} disabled={heatmapUploading} onChange={(event) => setHeatmapFile(event.target.files?.[0] ?? null)} />
-                    <span className="heatmap-file-button"><FolderOpenOutlined /> <TranslatedText text={t.common.selectFile} /></span>
-                    {heatmapFile && <span className="heatmap-file-name" title={heatmapFile.name}>{heatmapFile.name}</span>}
-                  </label>
-                  <Input size="small" aria-label={t.workbench.maldiHeatmap} placeholder={t.workbench.heatmapLabelPlaceholder} value={heatmapLabel} onChange={(event) => setHeatmapLabel(event.target.value)} disabled={heatmapUploading} />
-                  <Button size="small" icon={<UploadOutlined />} loading={heatmapUploading} disabled={!heatmapFile || !maldiAvailable} onClick={uploadHeatmap} style={{marginTop: 8}}><TranslatedText text={t.workbench.uploadAndRegister} /></Button>
-                  {!maldiAvailable && <div className="sidebar-empty-note"><TranslatedText text={t.workbench.needSbdForHeatmap} /></div>}
-                </>,
-              }]} />
+              <div className="section-heading">
+                <span className="section-heading-actions">
+                  <TranslatedText text={t.workbench.ionHeatmapTitle} />
+                  <span className="ion-badge">{t.workbench.ionHeatmapBadge}</span>
+                </span>
+                <Switch
+                  size="small"
+                  aria-label={t.workbench.ionHeatmapToggle}
+                  checked={showIonHeatmap}
+                  disabled={!ionBuilt || !maldiAvailable}
+                  onChange={setShowIonHeatmap}
+                />
+              </div>
+              {!maldiAvailable ? (
+                <div className="sidebar-empty-note"><TranslatedText text={t.workbench.ionHeatmapNeedMapping} /></div>
+              ) : spectraAvailable === false ? (
+                <>
+                  <div className="sidebar-empty-note"><TranslatedText text={t.workbench.ionHeatmapNeedFullSbd} /></div>
+                  <Button size="small" style={{marginTop: 8}} onClick={() => setSpectraOpen(true)}>
+                    <TranslatedText text={t.workbench.ionHeatmapLinkSbd} />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {ionData && ionBuilt && activeIonChannel && (
+                    <>
+                      {ionData.channels.length > 1 ? (
+                        <div className="ion-control-item" style={{marginTop: 8}}>
+                          <span><TranslatedText text={t.workbench.ionHeatmapChannel} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapChannel}
+                            value={ionConfig.channelIndex}
+                            onChange={(channelIndex) => setIonConfig((prev) => ({...prev, channelIndex}))}
+                            options={ionData.channels.map((channel, index) => ({
+                              value: index,
+                              label: `${index + 1}: m/z ${channel.mz} (±${channel.tolerance} ${channel.unit})`,
+                            }))}
+                          />
+                        </div>
+                      ) : (
+                        <div className="ion-active-pill">
+                          <strong>m/z {activeIonChannel.mz} ± {activeIonChannel.tolerance} {activeIonChannel.unit}</strong>
+                          <span>{ionData.aggregation} · {activeIonChannel.bin_count} bins{ionData.normalization ? ` · ${ionData.normalization}` : ''}</span>
+                        </div>
+                      )}
+                      <div className="ion-colorbar-wrap">
+                        <div className="ion-colorbar" style={{background: colormapGradientCss(ionConfig.colormap)}} />
+                        <div className="ion-colorbar-labels">
+                          <span>0</span>
+                          <span>{formatIntensity(ionBuilt.stats.vmax)}</span>
+                        </div>
+                        <div className="ion-colorbar-meta">
+                          <span><TranslatedText text={t.workbench.ionHeatmapNonZero(ionBuilt.stats.nonZeroCount.toLocaleString(), ionBuilt.stats.totalCount.toLocaleString())} /></span>
+                          <span><TranslatedText text={t.workbench.ionHeatmapMaxNote(formatIntensity(ionBuilt.stats.max))} /></span>
+                        </div>
+                      </div>
+                      {showIonHeatmap && (
+                        <div className="parameter-block opacity-block">
+                          <div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div>
+                          <Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} />
+                        </div>
+                      )}
+                      <div className="ion-controls-grid">
+                        <div className="ion-control-item">
+                          <span><TranslatedText text={t.workbench.ionHeatmapColormap} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapColormap}
+                            value={ionConfig.colormap}
+                            onChange={(colormap: ColormapId) => setIonConfig((prev) => ({...prev, colormap}))}
+                            options={COLORMAP_IDS.map((id) => ({
+                              value: id,
+                              label: id === 'grayscale' ? (language === 'zh' ? '灰度' : 'Grayscale') : id[0].toUpperCase() + id.slice(1),
+                            }))}
+                          />
+                        </div>
+                        <div className="ion-control-item">
+                          <span><TranslatedText text={t.workbench.ionHeatmapScale} /></span>
+                          <Select
+                            size="small"
+                            aria-label={t.workbench.ionHeatmapScale}
+                            value={ionConfig.scaleMode}
+                            onChange={(scaleMode: ScaleMode) => setIonConfig((prev) => ({...prev, scaleMode}))}
+                            options={[
+                              {value: 'p99', label: t.workbench.ionHeatmapScaleP99},
+                              {value: 'linear', label: t.workbench.ionHeatmapScaleLinear},
+                              {value: 'log', label: t.workbench.ionHeatmapScaleLog},
+                            ]}
+                          />
+                        </div>
+                      </div>
+                      <div className="switch-row">
+                        <span><TranslatedText text={t.workbench.ionHeatmapHideZeros} /></span>
+                        <Switch size="small" checked={ionConfig.hideZeros} onChange={(hideZeros) => setIonConfig((prev) => ({...prev, hideZeros}))} />
+                      </div>
+                    </>
+                  )}
+                  {(!ionData || quickExtractorOpen) && (
+                    <div className="ion-quick-form">
+                      {!ionData && <Typography.Text type="secondary" style={{fontSize: 11}}><TranslatedText text={t.workbench.ionHeatmapEmptyPrompt} /></Typography.Text>}
+                      <div className="ion-quick-row">
+                        <Input
+                          size="small"
+                          aria-label="m/z"
+                          placeholder="m/z"
+                          value={quickMz}
+                          disabled={ionLoading}
+                          onChange={(event) => setQuickMz(event.target.value)}
+                          onPressEnter={() => void generateQuickIonHeatmap()}
+                        />
+                        <div className="ion-quick-tol">
+                          <Input
+                            size="small"
+                            aria-label={language === 'zh' ? '容差' : 'Tolerance'}
+                            value={quickTolerance}
+                            disabled={ionLoading}
+                            onChange={(event) => setQuickTolerance(event.target.value)}
+                            onPressEnter={() => void generateQuickIonHeatmap()}
+                          />
+                          <Select
+                            size="small"
+                            aria-label={language === 'zh' ? '单位' : 'Unit'}
+                            value={quickUnit}
+                            disabled={ionLoading}
+                            onChange={setQuickUnit}
+                            options={[{value: 'ppm', label: 'ppm'}, {value: 'Da', label: 'Da'}]}
+                          />
+                        </div>
+                      </div>
+                      <Button size="small" type="primary" icon={<HeatMapOutlined />} loading={ionLoading} onClick={() => void generateQuickIonHeatmap()}>
+                        <TranslatedText text={ionLoading ? t.workbench.ionHeatmapGenerating : t.workbench.ionHeatmapGenerate} />
+                      </Button>
+                    </div>
+                  )}
+                  {ionError && <Alert type="error" showIcon message={ionError} style={{marginTop: 8}} />}
+                  <div className="ion-section-actions">
+                    {ionData && (
+                      <Button size="small" type="link" onClick={() => setQuickExtractorOpen((open) => !open)}>
+                        <TranslatedText text={quickExtractorOpen ? t.common.cancel : t.workbench.ionHeatmapReextract} />
+                      </Button>
+                    )}
+                    <Button size="small" type="link" onClick={() => setSpectraOpen(true)}>
+                      <TranslatedText text={t.workbench.ionHeatmapOpenSpectra} />
+                    </Button>
+                  </div>
+                </>
+              )}
             </section>
 
             <Collapse className="sidebar-collapse" ghost items={[{
@@ -679,11 +848,6 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 <div><span><TranslatedText text={t.workbench.regMethod} /></span><strong><TranslatedText text={methodLabel(activeRegistration.method, language)} /></strong></div>
                 <div><span><TranslatedText text={t.workbench.coordModel} /></span><strong>{mapping?.coordinate_model ? `degree ${mapping.coordinate_model.degree}` : '—'}</strong></div>
                 <div><span><TranslatedText text={t.workbench.calibrationVer} /></span><strong>{mapping?.calibration_version ?? '—'}</strong></div>
-                {heatmap?.available && <>
-                  {heatmapOrientation(heatmap, language) && <div><span><TranslatedText text={t.workbench.heatmapOrientation} /></span><strong><TranslatedText text={heatmapOrientation(heatmap, language)} /></strong></div>}
-                  {heatmap.inliers != null && <div><span><TranslatedText text={t.workbench.heatmapInliers} /></span><strong>{heatmap.inliers}</strong></div>}
-                  {heatmap.error_p95_px != null && <div><span><TranslatedText text={t.workbench.plateRegError} /></span><strong>{spotNumber(heatmap.error_p95_px, 2)} px</strong></div>}
-                </>}
               </div>,
             }]} />
             <div className="sidebar-footer">
@@ -713,8 +877,8 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 showGrid={showGrid}
                 showPits={showPits}
                 overlayOpacity={overlayOpacity}
-                heatmapColors={heatmapColors}
-                showHeatmap={showHeatmap}
+                heatmapColors={canvasHeatmapColors}
+                showHeatmap={canvasShowHeatmap}
                 heatmapOpacity={heatmapOpacity}
                 compare={compare}
                 comparePosition={comparePosition}
@@ -798,7 +962,25 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
           <motion.div className="spot-inspector" initial={{opacity: 0, x: 12}} animate={{opacity: 1, x: 0}} transition={{duration: reducedMotion ? 0 : .2}}>
             <div className="spot-hero"><span className="spot-id">SPOT #{selectedSpot.spot_id}</span><strong>{spotNumber(selectedSpot.value, 3)}</strong></div>
             <SpotSpectrum key={`${project.id}:${selectedSpot.spot_id}`} projectId={project.id} spotId={selectedSpot.spot_id} onOpenData={() => setSpectraOpen(true)} />
-            <div className="inspector-section"><div className="inspector-label"><TranslatedText text={t.workbench.heatmapColorSample} /></div><Typography.Paragraph type="secondary">{language === 'zh' ? 'PNG 热图的显示颜色，不是 SBD 原始离子强度。' : 'Display color from the PNG heatmap, not raw SBD ion intensity.'}</Typography.Paragraph>{selectedSpot.raster === (mapping?.primary_raster ?? 0) && heatmapColors.has(selectedSpot.spot_id) ? <div className="inspector-value"><span><TranslatedText text={heatmap?.label || heatmap?.filename || t.workbench.heatmapPng} /></span><strong><span aria-hidden="true" style={{display: 'inline-block', width: 14, height: 14, background: heatmapColors.get(selectedSpot.spot_id), border: '1px solid currentColor', marginRight: 8, verticalAlign: 'middle'}} />{heatmapColors.get(selectedSpot.spot_id)}</strong></div> : <Typography.Text type="secondary"><TranslatedText text={t.workbench.noColorSample} /></Typography.Text>}</div>
+            {showIonHeatmap && ionBuilt && activeIonChannel && (
+              <div className="inspector-section">
+                <div className="inspector-label"><TranslatedText text={t.workbench.ionHeatmapSpotValue} /></div>
+                <Typography.Paragraph type="secondary"><TranslatedText text={t.workbench.ionHeatmapSpotDesc} /></Typography.Paragraph>
+                {selectedSpot.raster === (mapping?.primary_raster ?? 0) && ionBuilt.values.has(selectedSpot.spot_id) ? (
+                  <div className="inspector-value is-selected">
+                    <span>m/z {activeIonChannel.mz} (±{activeIonChannel.tolerance} {activeIonChannel.unit})</span>
+                    <strong>
+                      {ionBuilt.colors.has(selectedSpot.spot_id) && (
+                        <span aria-hidden="true" style={{display: 'inline-block', width: 14, height: 14, background: ionBuilt.colors.get(selectedSpot.spot_id), border: '1px solid currentColor', marginRight: 8, verticalAlign: 'middle'}} />
+                      )}
+                      {spotNumber(ionBuilt.values.get(selectedSpot.spot_id) ?? 0, 3)}
+                    </strong>
+                  </div>
+                ) : (
+                  <Typography.Text type="secondary"><TranslatedText text={t.workbench.ionHeatmapNoSpotValue} /></Typography.Text>
+                )}
+              </div>
+            )}
             <div className="inspector-section"><div className="inspector-label"><TranslatedText text={t.workbench.normValues} /></div>{selectedSpot.normalizations?.length ? selectedSpot.normalizations.map((value) => <div className={`inspector-value${value.key === (selectedSpot.field_key ?? selectedFieldKey) ? ' is-selected' : ''}`} key={value.key}><span>{value.label}</span><strong>{spotNumber(value.value, 3)}</strong></div>) : <Typography.Text type="secondary"><TranslatedText text={t.workbench.noNormValues} /></Typography.Text>}</div>
             <div className="inspector-section"><div className="inspector-label"><TranslatedText text={t.workbench.spatialCoordInfo} /></div><Descriptions column={1} size="small">
               <Descriptions.Item label={<TranslatedText text={t.workbench.rasterLabel} />}>{selectedSpot.raster}</Descriptions.Item>

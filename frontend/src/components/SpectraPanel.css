@@ -7,3 +7,5 @@
 .spectra-panel .ant-descriptions-item-content { overflow-wrap: anywhere; }
 .spectra-panel .ant-table-wrapper { max-width: 100%; overflow-x: auto; }
 .spectra-panel label { font-weight: 500; }
+.spectra-heatmap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #d5e6de; border-radius: 8px; background: #f4faf7; }
+.spectra-heatmap-bar .ant-select { width: auto; min-width: 180px; flex: 1 1 180px; }

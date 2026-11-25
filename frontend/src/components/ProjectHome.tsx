@@ -603,8 +603,8 @@ export function ProjectHome({
             <Typography.Text type="secondary"><TranslatedText text={t.home.uploadDesc} /></Typography.Text>
             <Input aria-label={t.workbench.projectName} value={projectNameInput} onChange={(event) => setProjectNameInput(event.target.value)} placeholder={t.home.projectNamePlaceholder} maxLength={200} disabled={uploading || busy || !!session} />
             <div className="upload-file-pickers">
-              {uploadRoles.map((role) => <div className="upload-file-picker" key={role}>
-                <input ref={(element) => {inputRefs.current[role] = element;}} type="file" accept={uploadRoleExtensions[role].join(',')} multiple={role === 'heatmap'} hidden onChange={(event) => {addFiles(role, Array.from(event.target.files ?? [])); event.currentTarget.value = '';}} />
+              {uploadRoles.filter((role) => role !== 'heatmap').map((role) => <div className="upload-file-picker" key={role}>
+                <input ref={(element) => {inputRefs.current[role] = element;}} type="file" accept={uploadRoleExtensions[role].join(',')} hidden onChange={(event) => {addFiles(role, Array.from(event.target.files ?? [])); event.currentTarget.value = '';}} />
                 <div className="upload-picker-heading"><span><TranslatedText text={localizedRoleLabels[role]} /></span><Button size="small" icon={<UploadOutlined />} disabled={uploading || busy} onClick={() => inputRefs.current[role]?.click()}><TranslatedText text={t.common.selectFile} /></Button></div>
                 {selected[role].length > 0 ? <div className="upload-selected-list">{selected[role].map((file, index) => {
                   const preparedFile = prepareFile(role, file);

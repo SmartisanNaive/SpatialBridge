@@ -1,7 +1,9 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Alert, Button, Descriptions, Input, Select, Space, Table, Typography} from 'antd';
+import {HeatMapOutlined} from '@ant-design/icons';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
+import type {IonExtractionResult} from '../ionHeatmap';
 import './SpectraPanel.css';
 
 type Summary = {
@@ -13,11 +15,7 @@ type Summary = {
   spot_spectra_available: boolean;
 };
 type Spectrum = {mz: number[]; intensities: number[]; spot_id?: number; region_id?: string; normalization_id?: string | null};
-type Ions = {
-  spot_ids: number[]; coordinates: number[][]; rasters: number[];
-  channels: {mz: number; tolerance: number; unit: 'ppm' | 'Da'; mz_min: number; mz_max: number; bin_count: number; intensities: number[]}[];
-  normalization: string | null; aggregation: 'sum' | 'max';
-};
+type Ions = IonExtractionResult;
 
 // Abort superseded requests and gate every completion against both query and request identity.
 function useQuery<T>(key: string) {
@@ -57,7 +55,21 @@ function downloadCsv(filename: string, rows: (string | number | null | undefined
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function SpectraPanel({projectId}: {projectId: string}) {
+export function SpectraPanel({
+  projectId,
+  initialIons = null,
+  activeChannelIndex = 0,
+  canOverlay = false,
+  onApplyIonHeatmap,
+  onSourceReady,
+}: {
+  projectId: string;
+  initialIons?: IonExtractionResult | null;
+  activeChannelIndex?: number;
+  canOverlay?: boolean;
+  onApplyIonHeatmap?: (data: IonExtractionResult, channelIndex: number) => void;
+  onSourceReady?: (available: boolean) => void;
+}) {
   const {language} = useI18n();
   const text = (zh: string, en: string) => language === 'zh' ? zh : en;
   const base = `/projects/${encodeURIComponent(projectId)}/spectra`;
@@ -66,12 +78,13 @@ export function SpectraPanel({projectId}: {projectId: string}) {
   const [editingSource, setEditingSource] = useState(false);
   const [meanId, setMeanId] = useState<string>();
   const [spotId, setSpotId] = useState('');
-  const [masses, setMasses] = useState('726.5025');
-  const [tolerance, setTolerance] = useState('5');
-  const [unit, setUnit] = useState<'ppm' | 'Da'>('ppm');
-  const [aggregation, setAggregation] = useState<'sum' | 'max'>('sum');
-  const [normalization, setNormalization] = useState<string>('');
-  const [region, setRegion] = useState<string>('');
+  const [masses, setMasses] = useState(() => initialIons?.channels.length ? initialIons.channels.map(c => c.mz).join(', ') : '726.5025');
+  const [tolerance, setTolerance] = useState(() => initialIons?.channels[0] ? String(initialIons.channels[0].tolerance) : '5');
+  const [unit, setUnit] = useState<'ppm' | 'Da'>(() => initialIons?.channels[0]?.unit ?? 'ppm');
+  const [aggregation, setAggregation] = useState<'sum' | 'max'>(() => initialIons?.aggregation ?? 'sum');
+  const [normalization, setNormalization] = useState<string>(() => initialIons?.normalization ?? '');
+  const [region, setRegion] = useState<string>(() => initialIons?.region ?? '');
+  const [selectedChannel, setSelectedChannel] = useState(activeChannelIndex);
   const scope = `${projectId}:${sourceVersion}`;
   const summary = useQuery<Summary>(scope);
   const attachment = useQuery<Summary>(`${projectId}:${path}`);
@@ -79,6 +92,9 @@ export function SpectraPanel({projectId}: {projectId: string}) {
   const spot = useQuery<Spectrum>(`${scope}:${spotId}`);
   const ions = useQuery<Ions>(JSON.stringify([scope, masses, tolerance, unit, aggregation, normalization, region]));
   useEffect(() => { void summary.run(base); }, [base, summary.run]);
+  useEffect(() => {
+    if (summary.data) onSourceReady?.(Boolean(summary.data.available));
+  }, [onSourceReady, summary.data]);
   useEffect(() => {
     setPath(''); setEditingSource(false); setMeanId(undefined); setSpotId(''); setNormalization(''); setRegion('');
   }, [projectId]);
@@ -93,10 +109,15 @@ export function SpectraPanel({projectId}: {projectId: string}) {
   const validTargets = masses.split(',').every(value => value.trim() !== '') && parsedMasses.length <= 32
     && parsedMasses.every(value => Number.isFinite(value) && value > 0) && tolerance.trim() !== '' && Number.isFinite(Number(tolerance)) && Number(tolerance) >= 0;
   const validSpot = /^\d+$/.test(spotId.trim()) && Number.isSafeInteger(Number(spotId));
-  const ionRows = useMemo(() => ions.data?.spot_ids.map((id, index) => ({
-    key: index, spot_id: id, x: ions.data!.coordinates[index]?.[0], y: ions.data!.coordinates[index]?.[1],
-    raster: ions.data!.rasters[index], values: ions.data!.channels.map(channel => channel.intensities[index]),
-  })) ?? [], [ions.data]);
+  const activeIons = ions.data ?? initialIons ?? null;
+  useEffect(() => {
+    if (!activeIons?.channels.length) return;
+    setSelectedChannel(current => (current >= 0 && current < activeIons.channels.length ? current : 0));
+  }, [activeIons]);
+  const ionRows = useMemo(() => activeIons?.spot_ids.map((id, index) => ({
+    key: index, spot_id: id, x: activeIons.coordinates[index]?.[0], y: activeIons.coordinates[index]?.[1],
+    raster: activeIons.rasters[index], values: activeIons.channels.map(channel => channel.intensities[index]),
+  })) ?? [], [activeIons]);
   const strongest = useMemo(() => [...ionRows].sort((a, b) => Math.max(...b.values) - Math.max(...a.values)).slice(0, 50), [ionRows]);
   const error = (value: unknown) => value ? <Alert type="error" showIcon message={errorText(value, language)} /> : null;
   const spectrumView = (result: typeof mean, name: string) => result.data && <>
@@ -175,18 +196,47 @@ export function SpectraPanel({projectId}: {projectId: string}) {
       {!validTargets && <Typography.Text type="danger">{text('请输入 1–32 个正数 m/z 和非负容差。', 'Enter 1–32 positive m/z values and a nonnegative tolerance.')}</Typography.Text>}
       <Button type="primary" disabled={!available || !validTargets} loading={ions.loading} onClick={() => void ions.run(`${base}/ions`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({targets: parsedMasses.map(mz => ({mz, tolerance: Number(tolerance), unit})), aggregation, normalization: normalization || null, region: region || null})})}>{text('提取离子数值', 'Extract ion values')}</Button>
       {error(ions.error)}
-      {ions.data && <>
+      {activeIons && <>
+        {onApplyIonHeatmap && (
+          <div className="spectra-heatmap-bar">
+            {activeIons.channels.length > 1 && (
+              <Select
+                size="small"
+                aria-label={text('选择热图通道', 'Select heatmap channel')}
+                value={selectedChannel}
+                onChange={setSelectedChannel}
+                options={activeIons.channels.map((c, i) => ({
+                  value: i,
+                  label: `${i + 1}: m/z ${c.mz} (±${c.tolerance} ${c.unit})`,
+                }))}
+              />
+            )}
+            <Button
+              type="primary"
+              icon={<HeatMapOutlined />}
+              disabled={!canOverlay}
+              onClick={() => onApplyIonHeatmap(activeIons, selectedChannel)}
+            >
+              {text('一键生成热图并叠加到画布', 'Generate & Overlay Heatmap')}
+            </Button>
+            {!canOverlay && (
+              <Typography.Text type="secondary">
+                {text('需完成空间配准后方可叠加到画布。', 'Spatial registration is required before overlaying onto the canvas.')}
+              </Typography.Text>
+            )}
+          </div>
+        )}
         <Typography.Text>{text('各通道窗口与命中 bin 数', 'Channel windows and matching bin counts')}</Typography.Text>
-        {ions.data.channels.map((c, i) => <Typography.Text key={i}>{i + 1}: m/z {c.mz} ± {c.tolerance} {c.unit} · [{c.mz_min}, {c.mz_max}] · {c.bin_count} bins</Typography.Text>)}
+        {activeIons.channels.map((c, i) => <Typography.Text key={i}>{i + 1}: m/z {c.mz} ± {c.tolerance} {c.unit} · [{c.mz_min}, {c.mz_max}] · {c.bin_count} bins</Typography.Text>)}
         <Typography.Text>{text('按各点最强通道降序，显示前 50 个点', 'Top 50 points, ranked by their strongest channel')} ({ionRows.length} {text('点', 'points')})</Typography.Text>
         <Typography.Text type="secondary">{text('X / Y 为 SBD 原始网格坐标。', 'X / Y are original SBD grid coordinates.')}</Typography.Text>
         <Button onClick={() => downloadCsv('ion-values.csv', [
-          ['spot_id', 'x', 'y', 'raster', ...ions.data!.channels.map((c, i) => `channel_${i + 1}_mz_${c.mz}_${c.tolerance}${c.unit}`), 'normalization', 'aggregation'],
-          ...ionRows.map(row => [row.spot_id, row.x, row.y, row.raster, ...row.values, ions.data!.normalization, ions.data!.aggregation]),
+          ['spot_id', 'x', 'y', 'raster', ...activeIons.channels.map((c, i) => `channel_${i + 1}_mz_${c.mz}_${c.tolerance}${c.unit}`), 'normalization', 'aggregation'],
+          ...ionRows.map(row => [row.spot_id, row.x, row.y, row.raster, ...row.values, activeIons.normalization, activeIons.aggregation]),
         ])}>{text('下载 CSV（全部点、坐标及通道）', 'Download CSV (all points, coordinates and channels)')}</Button>
         <Table size="small" pagination={false} scroll={{x: 'max-content'}} dataSource={strongest} columns={[
           {title: text('点 ID', 'Spot ID'), dataIndex: 'spot_id'}, {title: 'X', dataIndex: 'x'}, {title: 'Y', dataIndex: 'y'}, {title: 'Raster', dataIndex: 'raster'},
-          ...ions.data.channels.map((c, i) => ({title: `${i + 1}: m/z ${c.mz}`, key: `channel-${i}`, render: (_: unknown, row: typeof ionRows[number]) => row.values[i]})),
+          ...activeIons.channels.map((c, i) => ({title: `${i + 1}: m/z ${c.mz}`, key: `channel-${i}`, render: (_: unknown, row: typeof ionRows[number]) => row.values[i]})),
         ]} />
       </>}
     </section>

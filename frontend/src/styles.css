@@ -463,6 +463,25 @@ button { -webkit-tap-highlight-color: transparent; }
 .heatmap-file-picker:hover:not(.is-disabled) .heatmap-file-button { border-color: var(--green); color: var(--green); }
 .heatmap-file-picker input:focus-visible + .heatmap-file-button { outline: 2px solid var(--green); outline-offset: 2px; }
 .heatmap-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.section-heading-actions { display: inline-flex; align-items: center; gap: 6px; }
+.ion-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; background: #e1f2eb; color: #26604d; font-size: 9px; font-weight: 700; letter-spacing: .04em; }
+.ion-active-pill { margin-top: 8px; padding: 7px 9px; border-radius: 6px; border: 1px solid #cce3d9; background: #edf7f2; color: #244a3d; font-size: 11px; line-height: 1.4; }
+.ion-active-pill strong { display: block; font-size: 12px; font-weight: 650; }
+.ion-active-pill span { color: #56766a; font-size: 10px; }
+.ion-quick-form { display: grid; gap: 7px; margin-top: 10px; }
+.ion-quick-row { display: flex; align-items: center; gap: 6px; }
+.ion-quick-row .ant-input { flex: 1 1 0; min-width: 0; }
+.ion-quick-tol { display: flex; flex: 1 1 0; min-width: 0; }
+.ion-quick-tol .ant-select { width: 66px; flex-shrink: 0; }
+.ion-colorbar-wrap { margin-top: 10px; display: grid; gap: 4px; }
+.ion-colorbar { height: 8px; border-radius: 999px; border: 1px solid rgba(25, 58, 48, .16); }
+.ion-colorbar-labels { display: flex; justify-content: space-between; font-size: 10px; color: #5d7068; font-variant-numeric: tabular-nums; }
+.ion-colorbar-meta { display: flex; justify-content: space-between; font-size: 10px; color: #84948d; font-variant-numeric: tabular-nums; }
+.ion-controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ion-control-item { display: grid; gap: 4px; font-size: 10px; color: #71837b; }
+.ion-control-item .ant-select { width: 100%; }
+.ion-section-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.ion-section-actions .ant-btn-link { padding-inline: 0; font-size: 11px; height: auto; }
 
 /* Lens & Futuristic Optical Preview Styles */
 .lens-container {
