@@ -97,6 +97,8 @@
 .project-home .home-lens-heading h3 {
   margin: 0;
   color: #22322e !important;
+  font-family: var(--font-serif);
+  font-weight: 500;
   font-size: 20px;
 }
 

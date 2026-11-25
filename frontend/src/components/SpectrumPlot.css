@@ -1,0 +1,96 @@
+.spectrum-plot-shell {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  background: #101715;
+  border: 1px solid #24352f;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.spectrum-plot-shell.is-light {
+  background: #f9fbfa;
+  border-color: #d6e3dd;
+}
+
+.spectrum-plot-canvas-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.spectrum-plot-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spectrum-plot-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.spectrum-plot-peak-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.spectrum-plot-peak-btn:hover {
+  opacity: 1;
+}
+
+.spectrum-plot-hud {
+  position: absolute;
+  top: 8px;
+  left: 56px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(13, 21, 19, 0.84);
+  border: 1px solid rgba(110, 231, 183, 0.25);
+  color: #d9f3e7;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+.spectrum-plot-hud strong {
+  color: #6ee7b7;
+  font-weight: 650;
+}
+
+.spectrum-plot-hud-warn {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.spectrum-plot-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #7c938b;
+  font-size: 12px;
+}
+
+.spectrum-plot-hint {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(16, 25, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #93afa4;
+  font-size: 10px;
+  pointer-events: none;
+}

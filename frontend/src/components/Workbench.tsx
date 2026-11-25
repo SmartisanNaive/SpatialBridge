@@ -62,7 +62,15 @@ import {
 import {TranslatedText, useI18n} from '../i18n';
 import {CanvasViewer} from './CanvasViewer';
 import {SpectraPanel} from './SpectraPanel';
+import {SpectrumDock, type IonTargetSpec} from './SpectrumDock';
 import {SpotSpectrum} from './SpotSpectrum';
+import SpotlightCard from './SpotlightCard';
+import ScrubField from './ScrubField';
+import {Badge} from '@/components/ui/badge';
+import {Button as ShadcnButton} from '@/components/ui/button';
+import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
+import {TooltipProvider} from '@/components/ui/tooltip';
+import {Activity, Crosshair, ScanLine} from 'lucide-react';
 import {
   buildIonHeatmapColors,
   COLORMAP_IDS,
@@ -73,6 +81,7 @@ import {
   type IonHeatmapConfig,
   type ScaleMode,
 } from '../ionHeatmap';
+import {rangeToIonTarget} from '../spectrumUtils';
 
 const EMPTY_HEATMAP_COLORS: HeatmapColors = new Map();
 
@@ -133,10 +142,14 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   const [showIonHeatmap, setShowIonHeatmap] = useState(false);
   const [ionLoading, setIonLoading] = useState(false);
   const [ionError, setIonError] = useState('');
+  const [quickInputMode, setQuickInputMode] = useState<'peak' | 'range'>('peak');
   const [quickMz, setQuickMz] = useState('726.5025');
-  const [quickTolerance, setQuickTolerance] = useState('5');
+  const [quickRangeMin, setQuickRangeMin] = useState('726.45');
+  const [quickRangeMax, setQuickRangeMax] = useState('726.55');
+  const [quickTolerance, setQuickTolerance] = useState(5);
   const [quickUnit, setQuickUnit] = useState<'ppm' | 'Da'>('ppm');
-  const [quickExtractorOpen, setQuickExtractorOpen] = useState(false);
+  const [quickAggregation, setQuickAggregation] = useState<'sum' | 'max'>('sum');
+  const [spectrumDockOpen, setSpectrumDockOpen] = useState(false);
   const ionRequestRef = useRef(0);
   const [mode, setMode] = useState<ViewMode>('single');
   const [comparePosition, setComparePosition] = useState(50);
@@ -209,7 +222,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
     setShowIonHeatmap(false);
     setIonLoading(false);
     setIonError('');
-    setQuickExtractorOpen(false);
+    setSpectrumDockOpen(false);
     setIonConfig({channelIndex: 0, colormap: 'viridis', scaleMode: 'p99', hideZeros: false});
     return () => {
       ionRequestRef.current += 1;
@@ -241,25 +254,34 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
     setIonData(data);
     setIonConfig((prev) => ({...prev, channelIndex: safeIdx}));
     setShowIonHeatmap(true);
-    setQuickExtractorOpen(false);
     setIonError('');
     setSpectraOpen(false);
     const channel = data.channels[safeIdx];
     if (channel) {
       setQuickMz(String(channel.mz));
-      setQuickTolerance(String(channel.tolerance));
+      setQuickTolerance(channel.tolerance);
       setQuickUnit(channel.unit);
+      setQuickRangeMin(channel.mz_min.toFixed(4));
+      setQuickRangeMax(channel.mz_max.toFixed(4));
       messageApi.success(t.workbench.ionHeatmapApplied(`${channel.mz} (±${channel.tolerance} ${channel.unit})`));
     }
   };
 
-  const generateQuickIonHeatmap = async () => {
-    const mzVal = Number(quickMz.trim());
-    const tolVal = Number(quickTolerance.trim());
-    if (!Number.isFinite(mzVal) || mzVal <= 0 || !Number.isFinite(tolVal) || tolVal < 0) {
-      setIonError(language === 'zh' ? '请输入有效的正数 m/z 和非负容差。' : 'Enter a positive m/z and nonnegative tolerance.');
-      return;
+  const extractIonTargets = async (targets: IonTargetSpec[], append = false) => {
+    const existingTargets: IonTargetSpec[] = append && ionData?.channels.length
+      ? ionData.channels.map((c) => ({mz: c.mz, tolerance: c.tolerance, unit: c.unit}))
+      : [];
+    const merged = [...existingTargets];
+    for (const target of targets) {
+      if (merged.length >= 32) break;
+      const duplicate = merged.findIndex(
+        (item) => Math.abs(item.mz - target.mz) < 1e-6 && item.tolerance === target.tolerance && item.unit === target.unit,
+      );
+      if (duplicate === -1) merged.push(target);
     }
+    if (!merged.length) return;
+    const focusIndex = append && merged.length > existingTargets.length ? merged.length - 1 : 0;
+
     const token = ++ionRequestRef.current;
     setIonLoading(true);
     setIonError('');
@@ -268,19 +290,39 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          targets: [{mz: mzVal, tolerance: tolVal, unit: quickUnit}],
-          aggregation: 'sum',
-          normalization: null,
-          region: null,
+          targets: merged,
+          aggregation: quickAggregation,
+          normalization: ionData?.normalization ?? null,
+          region: ionData?.region ?? null,
         }),
       });
       if (token !== ionRequestRef.current) return;
-      handleApplyIonHeatmap(result, 0);
+      handleApplyIonHeatmap(result, focusIndex);
     } catch (error) {
       if (token === ionRequestRef.current) setIonError(t.workbench.ionHeatmapFailed(errorText(error, language)));
     } finally {
       if (token === ionRequestRef.current) setIonLoading(false);
     }
+  };
+
+  const generateQuickIonHeatmap = async () => {
+    if (quickInputMode === 'range') {
+      const min = Number(quickRangeMin.trim());
+      const max = Number(quickRangeMax.trim());
+      if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || max <= min) {
+        setIonError(language === 'zh' ? '请输入有效的起止 m/z 区间。' : 'Enter valid min and max m/z values.');
+        return;
+      }
+      const target = rangeToIonTarget(min, max);
+      await extractIonTargets([{mz: target.mz, tolerance: target.tolerance, unit: 'Da'}], false);
+      return;
+    }
+    const mzVal = Number(quickMz.trim());
+    if (!Number.isFinite(mzVal) || mzVal <= 0 || !Number.isFinite(quickTolerance) || quickTolerance < 0) {
+      setIonError(language === 'zh' ? '请输入有效的正数 m/z 和非负容差。' : 'Enter a positive m/z and nonnegative tolerance.');
+      return;
+    }
+    await extractIonTargets([{mz: mzVal, tolerance: quickTolerance, unit: quickUnit}], false);
   };
 
   useEffect(() => {
@@ -508,7 +550,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   };
 
   return (
-    <>
+    <TooltipProvider>
     {holder}
     <div className={`workspace-app redesigned-workspace${sidebarOpen ? '' : ' sidebar-collapsed'}${reducedMotion ? ' motion-reduced' : ''}`}>
       <AppHeader
@@ -693,7 +735,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
               <div className="section-heading">
                 <span className="section-heading-actions">
                   <TranslatedText text={t.workbench.ionHeatmapTitle} />
-                  <span className="ion-badge">{t.workbench.ionHeatmapBadge}</span>
+                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 leading-4">{t.workbench.ionHeatmapBadge}</Badge>
                 </span>
                 <Switch
                   size="small"
@@ -713,130 +755,187 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   </Button>
                 </>
               ) : (
-                <>
-                  {ionData && ionBuilt && activeIonChannel && (
-                    <>
-                      {ionData.channels.length > 1 ? (
-                        <div className="ion-control-item" style={{marginTop: 8}}>
-                          <span><TranslatedText text={t.workbench.ionHeatmapChannel} /></span>
-                          <Select
-                            size="small"
-                            aria-label={t.workbench.ionHeatmapChannel}
-                            value={ionConfig.channelIndex}
-                            onChange={(channelIndex) => setIonConfig((prev) => ({...prev, channelIndex}))}
-                            options={ionData.channels.map((channel, index) => ({
-                              value: index,
-                              label: `${index + 1}: m/z ${channel.mz} (±${channel.tolerance} ${channel.unit})`,
-                            }))}
-                          />
-                        </div>
-                      ) : (
-                        <div className="ion-active-pill">
-                          <strong>m/z {activeIonChannel.mz} ± {activeIonChannel.tolerance} {activeIonChannel.unit}</strong>
-                          <span>{ionData.aggregation} · {activeIonChannel.bin_count} bins{ionData.normalization ? ` · ${ionData.normalization}` : ''}</span>
-                        </div>
-                      )}
-                      <div className="ion-colorbar-wrap">
-                        <div className="ion-colorbar" style={{background: colormapGradientCss(ionConfig.colormap)}} />
-                        <div className="ion-colorbar-labels">
-                          <span>0</span>
-                          <span>{formatIntensity(ionBuilt.stats.vmax)}</span>
-                        </div>
-                        <div className="ion-colorbar-meta">
-                          <span><TranslatedText text={t.workbench.ionHeatmapNonZero(ionBuilt.stats.nonZeroCount.toLocaleString(), ionBuilt.stats.totalCount.toLocaleString())} /></span>
-                          <span><TranslatedText text={t.workbench.ionHeatmapMaxNote(formatIntensity(ionBuilt.stats.max))} /></span>
-                        </div>
-                      </div>
-                      {showIonHeatmap && (
-                        <div className="parameter-block opacity-block">
-                          <div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div>
-                          <Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} />
-                        </div>
-                      )}
-                      <div className="ion-controls-grid">
-                        <div className="ion-control-item">
-                          <span><TranslatedText text={t.workbench.ionHeatmapColormap} /></span>
-                          <Select
-                            size="small"
-                            aria-label={t.workbench.ionHeatmapColormap}
-                            value={ionConfig.colormap}
-                            onChange={(colormap: ColormapId) => setIonConfig((prev) => ({...prev, colormap}))}
-                            options={COLORMAP_IDS.map((id) => ({
-                              value: id,
-                              label: id === 'grayscale' ? (language === 'zh' ? '灰度' : 'Grayscale') : id[0].toUpperCase() + id.slice(1),
-                            }))}
-                          />
-                        </div>
-                        <div className="ion-control-item">
-                          <span><TranslatedText text={t.workbench.ionHeatmapScale} /></span>
-                          <Select
-                            size="small"
-                            aria-label={t.workbench.ionHeatmapScale}
-                            value={ionConfig.scaleMode}
-                            onChange={(scaleMode: ScaleMode) => setIonConfig((prev) => ({...prev, scaleMode}))}
-                            options={[
-                              {value: 'p99', label: t.workbench.ionHeatmapScaleP99},
-                              {value: 'linear', label: t.workbench.ionHeatmapScaleLinear},
-                              {value: 'log', label: t.workbench.ionHeatmapScaleLog},
-                            ]}
-                          />
-                        </div>
-                      </div>
-                      <div className="switch-row">
-                        <span><TranslatedText text={t.workbench.ionHeatmapHideZeros} /></span>
-                        <Switch size="small" checked={ionConfig.hideZeros} onChange={(hideZeros) => setIonConfig((prev) => ({...prev, hideZeros}))} />
-                      </div>
-                    </>
-                  )}
-                  {(!ionData || quickExtractorOpen) && (
-                    <div className="ion-quick-form">
-                      {!ionData && <Typography.Text type="secondary" style={{fontSize: 11}}><TranslatedText text={t.workbench.ionHeatmapEmptyPrompt} /></Typography.Text>}
-                      <div className="ion-quick-row">
-                        <Input
-                          size="small"
-                          aria-label="m/z"
-                          placeholder="m/z"
-                          value={quickMz}
-                          disabled={ionLoading}
-                          onChange={(event) => setQuickMz(event.target.value)}
-                          onPressEnter={() => void generateQuickIonHeatmap()}
-                        />
-                        <div className="ion-quick-tol">
+                <SpotlightCard theme="light" spotlightColor="rgba(45, 106, 91, 0.12)" className="ion-spotlight-card">
+                  <div className="flex flex-col gap-2">
+                    <ShadcnButton
+                      size="xs"
+                      variant={spectrumDockOpen ? 'default' : 'outline'}
+                      className="w-full justify-center"
+                      onClick={() => setSpectrumDockOpen((v) => !v)}
+                    >
+                      <Activity data-icon="inline-start" />
+                      <TranslatedText text={spectrumDockOpen ? t.workbench.spectrumDockClose : t.workbench.spectrumDockOpen} />
+                    </ShadcnButton>
+
+                    <div className="ion-quick-form" style={{marginTop: 0}}>
+                      <ToggleGroup
+                        type="single"
+                        size="xs"
+                        variant="outline"
+                        className="w-full"
+                        value={quickInputMode}
+                        onValueChange={(val) => {
+                          if (val) setQuickInputMode(val as 'peak' | 'range');
+                        }}
+                      >
+                        <ToggleGroupItem value="peak" className="flex-1">
+                          <Crosshair data-icon="inline-start" />
+                          {language === 'zh' ? '单峰' : 'Peak'}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="range" className="flex-1">
+                          <ScanLine data-icon="inline-start" />
+                          {language === 'zh' ? '区间' : 'Range'}
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+
+                      {quickInputMode === 'peak' ? (
+                        <div className="flex flex-col gap-1.5">
                           <Input
                             size="small"
-                            aria-label={language === 'zh' ? '容差' : 'Tolerance'}
-                            value={quickTolerance}
+                            aria-label="m/z"
+                            placeholder="m/z (e.g. 726.5025)"
+                            value={quickMz}
                             disabled={ionLoading}
-                            onChange={(event) => setQuickTolerance(event.target.value)}
+                            onChange={(event) => setQuickMz(event.target.value)}
                             onPressEnter={() => void generateQuickIonHeatmap()}
                           />
-                          <Select
+                          <div className="ion-quick-tol">
+                            <ScrubField
+                              className="sb-scrub-chip"
+                              label={language === 'zh' ? '容差' : 'Tol'}
+                              suffix={quickUnit}
+                              size="sm"
+                              value={quickTolerance}
+                              min={0}
+                              max={quickUnit === 'ppm' ? 500 : 10}
+                              step={quickUnit === 'ppm' ? 1 : 0.005}
+                              accent="#2d6a5b"
+                              chipColor="#edf5f1"
+                              disabled={ionLoading}
+                              onChange={setQuickTolerance}
+                              onCommit={setQuickTolerance}
+                            />
+                            <Select
+                              size="small"
+                              aria-label={language === 'zh' ? '单位' : 'Unit'}
+                              value={quickUnit}
+                              disabled={ionLoading}
+                              onChange={setQuickUnit}
+                              options={[{value: 'ppm', label: 'ppm'}, {value: 'Da', label: 'Da'}]}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ion-quick-row">
+                          <Input
                             size="small"
-                            aria-label={language === 'zh' ? '单位' : 'Unit'}
-                            value={quickUnit}
+                            aria-label={language === 'zh' ? '起始 m/z' : 'Min m/z'}
+                            placeholder={language === 'zh' ? '起始' : 'Min'}
+                            value={quickRangeMin}
                             disabled={ionLoading}
-                            onChange={setQuickUnit}
-                            options={[{value: 'ppm', label: 'ppm'}, {value: 'Da', label: 'Da'}]}
+                            onChange={(event) => setQuickRangeMin(event.target.value)}
+                            onPressEnter={() => void generateQuickIonHeatmap()}
+                          />
+                          <span style={{fontSize: 11, color: '#6b7d76'}}>–</span>
+                          <Input
+                            size="small"
+                            aria-label={language === 'zh' ? '结束 m/z' : 'Max m/z'}
+                            placeholder={language === 'zh' ? '结束' : 'Max'}
+                            value={quickRangeMax}
+                            disabled={ionLoading}
+                            onChange={(event) => setQuickRangeMax(event.target.value)}
+                            onPressEnter={() => void generateQuickIonHeatmap()}
                           />
                         </div>
-                      </div>
+                      )}
+
                       <Button size="small" type="primary" icon={<HeatMapOutlined />} loading={ionLoading} onClick={() => void generateQuickIonHeatmap()}>
                         <TranslatedText text={ionLoading ? t.workbench.ionHeatmapGenerating : t.workbench.ionHeatmapGenerate} />
                       </Button>
                     </div>
-                  )}
-                  {ionError && <Alert type="error" showIcon message={ionError} style={{marginTop: 8}} />}
-                  <div className="ion-section-actions">
-                    {ionData && (
-                      <Button size="small" type="link" onClick={() => setQuickExtractorOpen((open) => !open)}>
-                        <TranslatedText text={quickExtractorOpen ? t.common.cancel : t.workbench.ionHeatmapReextract} />
-                      </Button>
+
+                    {ionData && ionBuilt && activeIonChannel && (
+                      <>
+                        {ionData.channels.length > 1 ? (
+                          <div className="ion-control-item">
+                            <span><TranslatedText text={t.workbench.ionHeatmapChannel} /></span>
+                            <Select
+                              size="small"
+                              aria-label={t.workbench.ionHeatmapChannel}
+                              value={ionConfig.channelIndex}
+                              onChange={(channelIndex) => setIonConfig((prev) => ({...prev, channelIndex}))}
+                              options={ionData.channels.map((channel, index) => ({
+                                value: index,
+                                label: `${index + 1}: m/z ${channel.mz} (±${channel.tolerance} ${channel.unit})`,
+                              }))}
+                            />
+                          </div>
+                        ) : (
+                          <div className="ion-active-pill" style={{marginTop: 0}}>
+                            <strong>m/z {activeIonChannel.mz} ± {activeIonChannel.tolerance} {activeIonChannel.unit}</strong>
+                            <span>{ionData.aggregation} · {activeIonChannel.bin_count} bins{ionData.normalization ? ` · ${ionData.normalization}` : ''}</span>
+                          </div>
+                        )}
+                        <div className="ion-colorbar-wrap" style={{marginTop: 2}}>
+                          <div className="ion-colorbar" style={{background: colormapGradientCss(ionConfig.colormap)}} />
+                          <div className="ion-colorbar-labels">
+                            <span>0</span>
+                            <span>{formatIntensity(ionBuilt.stats.vmax)}</span>
+                          </div>
+                          <div className="ion-colorbar-meta">
+                            <span><TranslatedText text={t.workbench.ionHeatmapNonZero(ionBuilt.stats.nonZeroCount.toLocaleString(), ionBuilt.stats.totalCount.toLocaleString())} /></span>
+                            <span><TranslatedText text={t.workbench.ionHeatmapMaxNote(formatIntensity(ionBuilt.stats.max))} /></span>
+                          </div>
+                        </div>
+                        {showIonHeatmap && (
+                          <div className="parameter-block opacity-block" style={{marginTop: 2}}>
+                            <div className="parameter-label"><span><TranslatedText text={t.workbench.heatmapOpacity} /></span><span className="parameter-value">{heatmapOpacity}%</span></div>
+                            <Slider min={0} max={100} value={heatmapOpacity} onChange={setHeatmapOpacity} tooltip={{formatter: (value) => `${value}%`}} />
+                          </div>
+                        )}
+                        <div className="ion-controls-grid" style={{marginTop: 2}}>
+                          <div className="ion-control-item">
+                            <span><TranslatedText text={t.workbench.ionHeatmapColormap} /></span>
+                            <Select
+                              size="small"
+                              aria-label={t.workbench.ionHeatmapColormap}
+                              value={ionConfig.colormap}
+                              onChange={(colormap: ColormapId) => setIonConfig((prev) => ({...prev, colormap}))}
+                              options={COLORMAP_IDS.map((id) => ({
+                                value: id,
+                                label: id === 'grayscale' ? (language === 'zh' ? '灰度' : 'Grayscale') : id[0].toUpperCase() + id.slice(1),
+                              }))}
+                            />
+                          </div>
+                          <div className="ion-control-item">
+                            <span><TranslatedText text={t.workbench.ionHeatmapScale} /></span>
+                            <Select
+                              size="small"
+                              aria-label={t.workbench.ionHeatmapScale}
+                              value={ionConfig.scaleMode}
+                              onChange={(scaleMode: ScaleMode) => setIonConfig((prev) => ({...prev, scaleMode}))}
+                              options={[
+                                {value: 'p99', label: t.workbench.ionHeatmapScaleP99},
+                                {value: 'linear', label: t.workbench.ionHeatmapScaleLinear},
+                                {value: 'log', label: t.workbench.ionHeatmapScaleLog},
+                              ]}
+                            />
+                          </div>
+                        </div>
+                        <div className="switch-row">
+                          <span><TranslatedText text={t.workbench.ionHeatmapHideZeros} /></span>
+                          <Switch size="small" checked={ionConfig.hideZeros} onChange={(hideZeros) => setIonConfig((prev) => ({...prev, hideZeros}))} />
+                        </div>
+                      </>
                     )}
-                    <Button size="small" type="link" onClick={() => setSpectraOpen(true)}>
-                      <TranslatedText text={t.workbench.ionHeatmapOpenSpectra} />
-                    </Button>
+                    {ionError && <Alert type="error" showIcon message={ionError} />}
+                    <div className="ion-section-actions" style={{marginTop: 0}}>
+                      <Button size="small" type="link" onClick={() => setSpectraOpen(true)}>
+                        <TranslatedText text={t.workbench.ionHeatmapOpenSpectra} />
+                      </Button>
+                    </div>
                   </div>
-                </>
+                </SpotlightCard>
               )}
             </section>
 
@@ -945,6 +1044,25 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
           ) : (
             <div className="canvas-empty"><div className="loading-stack"><Spin /><span><TranslatedText text={t.workbench.loadingView} /></span></div></div>
           )}
+          {maldiAvailable && spectraAvailable !== false && (
+            <SpectrumDock
+              projectId={project.id}
+              open={spectrumDockOpen}
+              onToggleOpen={setSpectrumDockOpen}
+              canOverlay={maldiAvailable}
+              ionData={ionData}
+              activeChannelIndex={ionConfig.channelIndex}
+              ionLoading={ionLoading}
+              tolerance={quickTolerance}
+              unit={quickUnit}
+              aggregation={quickAggregation}
+              onToleranceChange={setQuickTolerance}
+              onUnitChange={setQuickUnit}
+              onAggregationChange={setQuickAggregation}
+              onExtractTargets={(targets, append) => void extractIonTargets(targets, append)}
+              onOpenAdvanced={() => setSpectraOpen(true)}
+            />
+          )}
         </main>
       </div>
 
@@ -961,7 +1079,14 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
         {spotLoading ? <motion.div className="drawer-loading" initial={{opacity: 0}} animate={{opacity: 1}} transition={{duration: reducedMotion ? 0 : .18}}><Spin /><span><TranslatedText text={t.workbench.loadingSbdData} /></span></motion.div> : selectedSpot && (
           <motion.div className="spot-inspector" initial={{opacity: 0, x: 12}} animate={{opacity: 1, x: 0}} transition={{duration: reducedMotion ? 0 : .2}}>
             <div className="spot-hero"><span className="spot-id">SPOT #{selectedSpot.spot_id}</span><strong>{spotNumber(selectedSpot.value, 3)}</strong></div>
-            <SpotSpectrum key={`${project.id}:${selectedSpot.spot_id}`} projectId={project.id} spotId={selectedSpot.spot_id} onOpenData={() => setSpectraOpen(true)} />
+            <SpotSpectrum
+              key={`${project.id}:${selectedSpot.spot_id}`}
+              projectId={project.id}
+              spotId={selectedSpot.spot_id}
+              canOverlay={maldiAvailable}
+              onMapPeak={(mz) => void extractIonTargets([{mz: Number(mz.toFixed(6)), tolerance: quickTolerance, unit: quickUnit}], false)}
+              onOpenData={() => setSpectraOpen(true)}
+            />
             {showIonHeatmap && ionBuilt && activeIonChannel && (
               <div className="inspector-section">
                 <div className="inspector-label"><TranslatedText text={t.workbench.ionHeatmapSpotValue} /></div>
@@ -1033,6 +1158,6 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
         </motion.div>
       </Drawer>
     </div>
-  </>
+    </TooltipProvider>
   );
 }

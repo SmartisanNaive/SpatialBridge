@@ -1,5 +1,6 @@
 import React, {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import ReactDOM from 'react-dom/client';
+import {ConfigProvider} from 'antd';
 import {AnimatePresence, motion} from 'motion/react';
 import GradientASCII from './components/GradientASCII';
 import {parseRoute} from './flow';
@@ -235,9 +236,35 @@ function RedesignedApp() {
 
 const appRoot = ReactDOM.createRoot(document.getElementById('root')!);
 appRoot.render(
-  <LanguageProvider>
-    <RedesignedApp />
-  </LanguageProvider>
+  <ConfigProvider
+    theme={{
+      token: {
+        fontFamily: 'var(--app-font)',
+        colorPrimary: '#2d6a5b',
+        fontSize: 12.5,
+        fontSizeSM: 11.5,
+        controlHeight: 32,
+        controlHeightSM: 26,
+        controlHeightLG: 36,
+      },
+      components: {
+        Button: {
+          contentFontSize: 12.5,
+          contentFontSizeSM: 11.5,
+          contentFontSizeLG: 13,
+          paddingInline: 13,
+          paddingInlineSM: 9,
+          controlHeight: 32,
+          controlHeightSM: 26,
+          controlHeightLG: 36,
+        },
+      },
+    }}
+  >
+    <LanguageProvider>
+      <RedesignedApp />
+    </LanguageProvider>
+  </ConfigProvider>
 );
 const hotModule = (import.meta as ImportMeta & {hot?: {dispose: (callback: () => void) => void}}).hot;
 hotModule?.dispose(() => appRoot.unmount());

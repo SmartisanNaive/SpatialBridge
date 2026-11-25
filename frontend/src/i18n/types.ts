@@ -302,6 +302,17 @@ export interface Translations {
     ionHeatmapSpotValue: string;
     ionHeatmapSpotDesc: string;
     ionHeatmapNoSpotValue: string;
+    spectrumDockTitle: string;
+    spectrumDockOpen: string;
+    spectrumDockClose: string;
+    spectrumModePeak: string;
+    spectrumModeRange: string;
+    spectrumModePan: string;
+    spectrumResetZoom: string;
+    spectrumTopPeaks: string;
+    spectrumAppendChannel: string;
+    spectrumRangeApply: string;
+    spectrumOverBinLimit: (bins: number, max: number) => string;
     singleLayerAria: string;
     compareLayerAria: (left: string, right: string) => string;
     lensLayerAria: (outer: string, inner: string) => string;
