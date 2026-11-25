@@ -244,7 +244,7 @@ export function SpectraPanel({
           {info?.available
             ? [
                 info.filename,
-                info.spot_count != null ? `${info.spot_count.toLocaleString()} spots` : null,
+                info.spot_count != null ? `${info.spot_count.toLocaleString()} ${text('个点', 'spots')}` : null,
                 info.mz_min != null && info.mz_max != null ? `${info.mz_min.toFixed(0)}–${info.mz_max.toFixed(0)} m/z` : null,
               ]
                 .filter(Boolean)
@@ -272,7 +272,7 @@ export function SpectraPanel({
               type="warning"
               showIcon
               message={text('需要关联完整 SBD 文件', 'Full SBD file required')}
-              description={info?.reason ?? text('请填写后端机器上完整 .sbd 文件的绝对路径。', 'Enter the absolute path to the full .sbd file on the server.')}
+              description={info?.reason ? errorText(info.reason, language) : text('请填写后端机器上完整 .sbd 文件的绝对路径。', 'Enter the absolute path to the full .sbd file on the server.')}
             />
           )}
           <Input

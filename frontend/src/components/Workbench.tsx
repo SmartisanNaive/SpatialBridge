@@ -663,7 +663,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
       );
       if (requestId !== spotRequestRef.current) return;
       if (!match.found) {
-        messageApi.info(t.workbench.noSpotNearClick(match.reason));
+        messageApi.info(t.workbench.noSpotNearClick(match.reason ? errorText(match.reason, language) : undefined));
         return;
       }
       setSelectedSpot(match);
@@ -1013,7 +1013,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                     <div className="switch-row"><span><AimOutlined /> <TranslatedText text={t.workbench.burnPits} /> <em>{autoPitTotal.toLocaleString()}</em></span><Switch size="small" checked={showPits} onChange={setShowPits} disabled={!maldiAvailable} /></div>
                     <div className="parameter-block opacity-block"><div className="parameter-label"><span><TranslatedText text={t.workbench.layerOpacity} /></span><span className="parameter-value">{overlayOpacity}%</span></div><Slider min={0} max={100} value={overlayOpacity} onChange={setOverlayOpacity} tooltip={{formatter: (value) => `${value}%`}} /></div>
                     {!maldiAvailable && <div className="sidebar-empty-note"><TranslatedText text={report?.maldi_data?.available
-                      ? t.workbench.sbdNotMappedWarning(mapping?.reason)
+                      ? t.workbench.sbdNotMappedWarning(mapping?.reason ? errorText(mapping.reason, language) : undefined)
                       : t.workbench.noSbdWarning} /></div>}
                   </section>
 

@@ -37,6 +37,38 @@ export function projectStatusLabel(status: string, lang: 'zh' | 'en' = 'zh') {
   return '排队中';
 }
 
+export function localizeBackendStage(rawStage: string, lang: 'zh' | 'en'): string {
+  if (lang !== 'en') return rawStage;
+  if (!rawStage) return '';
+  if (rawStage.includes('排队等待处理')) return 'Queued for processing';
+  if (rawStage.includes('准备处理数据') || rawStage.includes('准备处理来源数据')) return 'Preparing data for processing';
+  if (rawStage.includes('扫描来源文件')) return 'Scanning source files';
+  if (rawStage.includes('生成多级图像瓦片')) return 'Generating multi-level image tiles';
+  const tileMatch = rawStage.match(/生成\s*(\w+)\s*高清瓦片[（(](\d+\s*\/\s*\d+)[)）]/);
+  if (tileMatch) {
+    const layer = tileMatch[1] === 'pre' ? 'pre-acquisition' : tileMatch[1] === 'after' ? 'post-acquisition' : tileMatch[1];
+    return `Generating ${layer} tiles (${tileMatch[2]})`;
+  }
+  if (rawStage.includes('高清瓦片')) return 'Generating high-res tiles';
+  if (rawStage.includes('检测锚点并计算配准')) return 'Detecting anchors & computing registration';
+  if (rawStage.includes('读取 MALDI 数据索引')) return 'Reading MALDI data index';
+  if (rawStage.includes('生成验证叠加图')) return 'Generating validation overlay';
+  if (rawStage.includes('建立 SBD 与显微图坐标对应关系')) return 'Building SBD to microscopy coordinate mapping';
+  const plateHeatmapMatch = rawStage.match(/验证板图与热图对应关系[：:]\s*(.+)/);
+  if (plateHeatmapMatch) return `Verifying plate-to-heatmap alignment: ${plateHeatmapMatch[1]}`;
+  if (rawStage.includes('验证板图与热图对应关系')) return 'Verifying plate-to-heatmap alignment';
+  if (rawStage.includes('计算 SBD 板图到显微图变换')) return 'Computing SBD plate-to-microscopy transform';
+  if (rawStage.includes('计算热图到采集前/采集后显微图变换')) return 'Computing heatmap-to-microscopy transform';
+  if (rawStage.includes('从全幅清晰弹坑恢复行列、方向和稀疏采集轮廓')) {
+    return 'Recovering grid rows/cols, orientation, and sparse footprint from clear burn pits';
+  }
+  if (rawStage.includes('用采集后显微图确认灼烧坑候选')) return 'Confirming burn pit candidates on post-acquisition microscopy';
+  if (rawStage.includes('已完成')) return 'Completed';
+  if (rawStage.includes('处理失败')) return 'Processing failed';
+  if (rawStage.includes('已中断')) return 'Interrupted';
+  return rawStage;
+}
+
 export function formatCreatedAt(value?: string, lang: 'zh' | 'en' = 'zh') {
   if (!value) return '—';
   const date = new Date(value);

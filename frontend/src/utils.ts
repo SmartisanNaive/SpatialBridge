@@ -146,7 +146,17 @@ export function qualityLabel(quality?: string, lang: 'zh' | 'en' = 'zh'): string
 
 export function limitationLabel(value: string, lang: 'zh' | 'en' = 'zh') {
   if (lang === 'en') {
-    if (/heatmap|热图/i.test(value)) return 'Current view primarily displays pre/post microscopy and spatial registration results.';
+    if (/heatmap|热图/i.test(value) && !value.includes('坐标链')) {
+      return 'Current view primarily displays pre/post microscopy and spatial registration results.';
+    }
+    const rasterChainMatch = value.match(/^SBD raster (\d+) 的坐标链已通过板图→热图→显微图和 OriginalCoordinates 一致性验证。$/);
+    if (rasterChainMatch) {
+      return `SBD raster ${rasterChainMatch[1]} coordinate chain verified across plate, heatmap, microscopy, and OriginalCoordinates.`;
+    }
+    const latticeModelMatch = value.match(/^全幅光学网格已按\s+(.+?)\s+degree\s+(\d+)\s+拟合，校准版本\s+(.+)。$/);
+    if (latticeModelMatch) {
+      return `Full-frame optical lattice fitted with ${latticeModelMatch[1]} (degree ${latticeModelMatch[2]}), calibration version ${latticeModelMatch[3]}.`;
+    }
     const labelsEn: Record<string, string> = {
       'Regional alignment only; no cell-scale accuracy claim.': 'Regional alignment only; no cell-scale accuracy claim.',
       'Marker corners validate the end anchors; central area lacks independent optical evidence.': 'Marker corners validate end anchors; central area lacks independent optical evidence.',
@@ -156,15 +166,24 @@ export function limitationLabel(value: string, lang: 'zh' | 'en' = 'zh') {
       '导入时仅读取 SBD 的索引和汇总信息，不加载完整原始光谱。': 'Only SBD index and metadata are loaded upon import; full raw spectra are not read.',
       'SBD raster 0 的坐标链已通过板图→热图→显微图和 OriginalCoordinates 一致性验证。': 'SBD raster 0 coordinate chain verified across plate, heatmap, microscopy, and OriginalCoordinates.',
       'raster 1/2 位于当前显微 PNG 覆盖范围外，保持未映射，不强行投影。': 'raster 1/2 lies outside current microscopy PNG coverage and remains unmapped.',
+      '其他 raster 若位于当前显微 PNG 覆盖范围外会保持未映射，不强行投影。': 'Other rasters outside current microscopy PNG coverage remain unmapped without forced projection.',
+      '当前没有建立 SBD→显微图坐标链，自动灼烧坑检测和自动取值不可用。': 'SBD-to-microscopy coordinate chain not established; automated burn pit detection and value extraction are unavailable.',
       '灼烧坑检测以 SBD 采集网格为候选，并用采集后显微图的局部方坑响应进行确认。': 'Burn pit detection uses SBD grid candidates verified by local pit responses on post-acq microscopy.',
       '自动值来自所选 SBD normalization 字段；人工赋值单独保存，不会改写原始 SBD。': 'Values derived from SBD normalization fields; manual edits are stored separately without altering original SBD.',
       '导入时读取 SBD 坐标和 normalization 数值，不加载完整原始光谱。': 'Only coordinates and normalization values are imported; full raw spectra are not loaded.',
+      '导入时读取 SBD 坐标和 normalization 数值；关联完整 SBD 后可在质谱面板按需读取单点光谱和质量窗口强度。': 'SBD coordinates and normalization values are read on import; attach a full SBD file to query single-spot spectra and m/z window intensities in the Spectra panel.',
       '灼烧坑检测先从全幅清晰方坑恢复相邻行列，再用 SpaceM 的尺度化局部响应确认节点；模糊区域保留网格候选，不逐点改写 20 μm 方框。': 'Burn pit detection recovers rows/cols from distinct pits and confirms nodes with local responses; ambiguous regions retain candidate grid without overriding 20 μm boxes.',
       '矩阵坐标链可回算，但全幅图像身份/几何验证未通过，当前结果需复核。': 'Coordinate chain is computable, but full-frame identity/geometry verification failed; manual review recommended.',
     };
     return labelsEn[value] ?? value;
   }
-  if (/heatmap|热图/i.test(value)) return '当前视图主要展示前后显微图像与空间配准结果。';
+  if (/heatmap|热图/i.test(value) && !value.includes('坐标链')) {
+    return '当前视图主要展示前后显微图像与空间配准结果。';
+  }
+  const rasterChainMatch = value.match(/^SBD raster (\d+) 的坐标链已通过板图→热图→显微图和 OriginalCoordinates 一致性验证。$/);
+  if (rasterChainMatch) {
+    return `SBD raster ${rasterChainMatch[1]} 坐标变换已通过原始坐标（OriginalCoordinates）一致性校验。`;
+  }
   const labels: Record<string, string> = {
     'Regional alignment only; no cell-scale accuracy claim.': '当前为组织区域级粗配准，精度未达单细胞级别。',
     'Marker corners validate the end anchors; central area lacks independent optical evidence.': '已验证边缘标记点；中心区域暂缺直接光学对准依据。',

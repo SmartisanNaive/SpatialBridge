@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react';
 import {Alert, Button, Layout, Progress, Typography} from 'antd';
-import {projectName} from '../flow';
+import {localizeBackendStage, projectName} from '../flow';
 import type {Project} from '../types';
-import {apiUrl} from '../api';
+import {apiUrl, errorText} from '../api';
 import {getCachedPreviewThumbnail} from '../utils';
 import {TranslatedText, useI18n} from '../i18n';
 import {AppHeader} from './AppHeader';
@@ -31,29 +31,6 @@ function getActiveStepIndex(stage: string, isQueued: boolean): number {
     return 4;
   }
   return 0;
-}
-
-function localizeBackendStage(rawStage: string, lang: 'zh' | 'en'): string {
-  if (lang !== 'en') return rawStage;
-  if (!rawStage) return '';
-  if (rawStage.includes('排队等待处理')) return 'Queued for processing';
-  if (rawStage.includes('准备处理数据') || rawStage.includes('准备处理来源数据')) return 'Preparing data for processing';
-  if (rawStage.includes('扫描来源文件')) return 'Scanning source files';
-  if (rawStage.includes('生成多级图像瓦片')) return 'Generating multi-level image tiles';
-  const tileMatch = rawStage.match(/生成\s*(\w+)\s*高清瓦片[（(](\d+\s*\/\s*\d+)[)）]/);
-  if (tileMatch) {
-    const layer = tileMatch[1] === 'pre' ? 'pre-acquisition' : tileMatch[1] === 'after' ? 'post-acquisition' : tileMatch[1];
-    return `Generating ${layer} tiles (${tileMatch[2]})`;
-  }
-  if (rawStage.includes('高清瓦片')) return 'Generating high-res tiles';
-  if (rawStage.includes('检测锚点并计算配准')) return 'Detecting anchors & computing registration';
-  if (rawStage.includes('读取 MALDI 数据索引')) return 'Reading MALDI data index';
-  if (rawStage.includes('生成验证叠加图')) return 'Generating validation overlay';
-  if (rawStage.includes('建立 SBD 与显微图坐标对应关系')) return 'Building SBD to microscopy coordinate mapping';
-  if (rawStage.includes('已完成')) return 'Completed';
-  if (rawStage.includes('处理失败')) return 'Processing failed';
-  if (rawStage.includes('已中断')) return 'Interrupted';
-  return rawStage;
 }
 
 // Only expose a preview after it has loaded and decoded. Local blob/data URLs
@@ -353,7 +330,7 @@ export function FailedProjectScreen({
                     <TranslatedText text={t.processing.errorTitle} />
                   </Typography.Title>
                   <Typography.Paragraph type="secondary" className="processing-subtitle">
-                    <TranslatedText text={project.error || t.processing.errorFallback} />
+                    <TranslatedText text={project.error ? errorText(project.error, language) : t.processing.errorFallback} />
                   </Typography.Paragraph>
                 </div>
               </div>
