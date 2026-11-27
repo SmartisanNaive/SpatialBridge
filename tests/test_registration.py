@@ -1,5 +1,6 @@
 from io import BytesIO
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
@@ -8,6 +9,63 @@ from spatialbridge import registration
 from spatialbridge.integration import _coordinate_chain_validation, _detect_burn_pits, _matrix_2d
 from spatialbridge.registration import RegistrationError, find_inputs, similarity, transform_points
 from spatialbridge.tiles import build_tile_pyramid, pyramid_tile, read_pyramid_region
+
+
+def _rough_marker(image, centre, foreground, background, *, hole_offset=0):
+    angles = np.linspace(0, 2 * np.pi, 720, endpoint=False)
+    radii = 120 + 5 * np.sin(60 * angles)
+    x, y = centre
+    outline = np.rint(np.column_stack((x + radii * np.cos(angles),
+                                      y + radii * np.sin(angles)))).astype(np.int32)
+    cv2.fillPoly(image, [outline], foreground)
+    cv2.rectangle(image, (x - 48 + hole_offset, y - 48),
+                  (x + 48 + hole_offset, y + 48), background, -1)
+
+
+@pytest.mark.parametrize("foreground,background", [(40, 49), (215, 206), (20, 220), (230, 30)])
+def test_markers_detect_rough_circles_in_both_polarities_and_low_contrast(foreground, background):
+    image = np.full((400, 1000), background, dtype=np.uint8)
+    expected = np.array([[150., 200.], [850., 200.]])
+    for centre in expected.astype(int):
+        _rough_marker(image, centre, foreground, background)
+
+    detected = registration.detect_markers(image)
+    markers = registration.select_two_markers(detected, "synthetic")
+
+    assert len(detected) == 2
+    assert np.allclose([marker["centre"] for marker in markers], expected, atol=2)
+    # These circles fail the original raw-perimeter roundness requirement.
+    assert all(marker["score"] <= 0.65 for marker in markers)
+
+
+@pytest.mark.parametrize("foreground,background", [(20, 220), (230, 30)])
+def test_markers_still_detect_smooth_circle_square_pairs(foreground, background):
+    image = np.full((400, 1000), background, dtype=np.uint8)
+    expected = np.array([[150., 200.], [850., 200.]])
+    for x, y in expected.astype(int):
+        cv2.circle(image, (x, y), 120, foreground, -1)
+        cv2.rectangle(image, (x - 48, y - 48), (x + 48, y + 48), background, -1)
+
+    detected = registration.detect_markers(image)
+
+    assert len(detected) == 2
+    assert np.allclose(sorted([marker["centre"].tolist() for marker in detected]), expected, atol=2)
+
+
+@pytest.mark.parametrize("shape", ["square_frame", "offset_hole", "clipped", "solid_circle", "flat"])
+def test_markers_reject_incomplete_or_non_circular_structures(shape):
+    image = np.full((400, 400), 49, dtype=np.uint8)
+    if shape == "square_frame":
+        cv2.rectangle(image, (80, 80), (320, 320), 40, -1)
+        cv2.rectangle(image, (152, 152), (248, 248), 49, -1)
+    elif shape == "offset_hole":
+        _rough_marker(image, (200, 200), 40, 49, hole_offset=40)
+    elif shape == "clipped":
+        _rough_marker(image, (60, 200), 40, 49)
+    elif shape == "solid_circle":
+        cv2.circle(image, (200, 200), 120, 40, -1)
+
+    assert registration.detect_markers(image) == []
 
 
 def test_similarity_maps_landmarks_and_preserves_inverse():

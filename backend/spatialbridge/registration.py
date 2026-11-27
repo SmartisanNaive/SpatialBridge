@@ -313,8 +313,12 @@ def order_quad(points: np.ndarray) -> np.ndarray:
 def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
     """Detect a square hole enclosed by a round outer contour in either polarity."""
     blurred = cv2.GaussianBlur(image, (5, 5), 0)
+    # Fixed 15-level steps can skip the entire useful contrast range of a
+    # dark scan. Keep them for compatibility and sample the occupied range too.
+    thresholds = sorted(set(range(35, 221, 15)) |
+                        set(int(value) for value in np.percentile(blurred, np.linspace(2, 98, 25))))
     candidates: list[dict[str, Any]] = []
-    for threshold in range(35, 221, 15):
+    for threshold in thresholds:
         for polarity in (cv2.THRESH_BINARY, cv2.THRESH_BINARY_INV):
             _, binary = cv2.threshold(blurred, threshold, 255, polarity)
             contours, hierarchy = cv2.findContours(binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
@@ -334,12 +338,31 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
                 perimeter = cv2.arcLength(outer, True)
                 circularity = 4 * math.pi * outer_area / max(perimeter * perimeter, 1)
                 area_ratio = outer_area / area
-                if not (3 < area_ratio < 12 and circularity > 0.65):
+                if not 3 < area_ratio < 12:
                     continue
                 moments = cv2.moments(contour)
                 if not moments["m00"]:
                     continue
                 centre = np.array([moments["m10"] / moments["m00"], moments["m01"] / moments["m00"]])
+                # Surface texture inflates the perimeter of a real circle.
+                # Check its overall roundness using the convex hull instead.
+                # Solidity, complete bounds and a centred hole reject frames,
+                # clipped rings and contours joined to background texture.
+                hull = cv2.convexHull(outer)
+                hull_area = cv2.contourArea(hull)
+                hull_perimeter = cv2.arcLength(hull, True)
+                hull_circularity = 4 * math.pi * hull_area / max(hull_perimeter ** 2, 1)
+                ox, oy, ow, oh = cv2.boundingRect(outer)
+                outer_moments = cv2.moments(outer)
+                if not outer_moments["m00"]:
+                    continue
+                outer_centre = np.array([outer_moments["m10"], outer_moments["m01"]]) / outer_moments["m00"]
+                if not (hull_circularity > 0.85 and outer_area / max(hull_area, 1) > 0.90
+                        and 0.8 < ow / oh < 1.25
+                        and ox > 0 and oy > 0
+                        and ox + ow < image.shape[1] and oy + oh < image.shape[0]
+                        and np.linalg.norm(centre - outer_centre) < 0.1 * min(ow, oh)):
+                    continue
                 candidates.append({"score": circularity, "centre": centre, "corners": quad.reshape(4, 2).astype(float),
                                    "area_ratio": float(area_ratio), "threshold": threshold})
     candidates.sort(key=lambda item: item["score"], reverse=True)
