@@ -81,7 +81,6 @@ import {WorkbenchReportView} from './WorkbenchReportView';
 import ScrubField from './ScrubField';
 import {
   buildIonHeatmapColors,
-  buildIntensityHeatmapColors,
   COLORMAP_IDS,
   colormapGradientCss,
   formatIntensity,
@@ -93,7 +92,6 @@ import {
 import {formatMz, rangeToIonTarget} from '../spectrumUtils';
 import {upwardRowOffsetSign} from '../registrationAdjustment';
 
-type FieldIntensities = {spot_ids: number[]; rasters: number[]; intensities: number[]; has_overrides: boolean};
 type SavedIntensity = {spot_id: number; value: number | null; original_value: number | null; manual_value: boolean};
 
 const EMPTY_HEATMAP_COLORS: HeatmapColors = new Map();
@@ -164,8 +162,6 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
   const [ionData, setIonData] = useState<IonExtractionResult | null>(null);
   const ionDataRef = useRef(ionData);
   ionDataRef.current = ionData;
-  const [fieldData, setFieldData] = useState<FieldIntensities | null>(null);
-  const fieldRequestRef = useRef(0);
   const [intensityVersion, setIntensityVersion] = useState(0);
   const [ionConfig, setIonConfig] = useState<IonHeatmapConfig>({
     channelIndex: 0,
@@ -213,18 +209,6 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
     : '';
   const valueFields = mapping?.value_fields?.length ? mapping.value_fields : (report?.maldi_data?.value_fields ?? []);
   const selectedFieldKey = valueFields[0]?.key ?? '';
-  const loadFieldIntensities = useCallback(async () => {
-    const token = ++fieldRequestRef.current;
-    const data = await apiFetch<FieldIntensities>(`/projects/${encodeURIComponent(project.id)}/spots/intensities?field=${encodeURIComponent(selectedFieldKey)}`);
-    if (token === fieldRequestRef.current) setFieldData(data);
-  }, [project.id, selectedFieldKey]);
-
-  useEffect(() => {
-    setFieldData(null);
-    if (!automaticValuesAvailable || !selectedFieldKey) return;
-    void loadFieldIntensities().catch(() => {});
-    return () => { fieldRequestRef.current += 1; };
-  }, [automaticValuesAvailable, selectedFieldKey, loadFieldIntensities]);
 
   const zenActive = !sidebarOpen && !bottomOpen && !inspectorOpen;
 
@@ -426,13 +410,9 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
     () => (ionData ? buildIonHeatmapColors(ionData, ionConfig, allMappedRasters ? undefined : mapping?.primary_raster ?? 0) : null),
     [ionData, ionConfig, allMappedRasters, mapping?.primary_raster],
   );
-  const fieldBuilt = useMemo(
-    () => fieldData?.has_overrides ? buildIntensityHeatmapColors(fieldData, ionConfig, allMappedRasters ? undefined : mapping?.primary_raster ?? 0) : null,
-    [fieldData, ionConfig, allMappedRasters, mapping?.primary_raster],
-  );
-  const editingIon = Boolean(showIonHeatmap && ionBuilt && automaticValuesAvailable);
-  const canvasShowHeatmap = automaticValuesAvailable && (editingIon || Boolean(fieldBuilt));
-  const canvasHeatmapColors = (editingIon ? ionBuilt?.colors : fieldBuilt?.colors) ?? EMPTY_HEATMAP_COLORS;
+  const canvasShowHeatmap = Boolean(showIonHeatmap && ionBuilt && automaticValuesAvailable);
+  const editingIon = canvasShowHeatmap;
+  const canvasHeatmapColors = canvasShowHeatmap && ionBuilt ? ionBuilt.colors : EMPTY_HEATMAP_COLORS;
   const activeIonChannel = ionData ? (ionData.channels[ionConfig.channelIndex] ?? ionData.channels[0]) : undefined;
 
   const saveSpotIntensity = async (value: number | null) => {
@@ -470,7 +450,6 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
         ...current, ...result,
         normalizations: current.normalizations?.map((field) => field.key === selectedFieldKey ? {...field, value: result.value} : field),
       } : current);
-      await loadFieldIntensities();
     }
   };
 
