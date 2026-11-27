@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from .heatmap import SAMPLING_VERSION, HeatmapRegistrationError, crop_board_reference, match_heatmap, sample_spot_colours
 from .lattice import evaluate_coordinate_model
+from .estimation import estimate_cropped_mapping
 from .registration import build_project, find_inputs, make_browser_preview, make_quick_preview_thumbnail
 from .storage import Store
 from .sbd import materialize_sbd_package, validate_sbd_extract
@@ -70,6 +71,11 @@ class IonRequest(BaseModel):
     region: str | None = None
 
 
+class RegistrationEstimateRequest(BaseModel):
+    row_offset_steps: int = Field(default=3, ge=-4, le=4, strict=True)
+    max_completion_steps: int = Field(default=4, ge=0, le=4, strict=True)
+
+
 class ViewRequest(BaseModel):
     viewport: dict
     settings: dict[str, Any] = Field(default_factory=dict)
@@ -92,6 +98,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
     heatmap_lock = threading.Lock()
     pyramid_lock = threading.Lock()
     spot_arrays_lock = threading.Lock()
+    estimation_lock = threading.Lock()
     spot_arrays_cache: dict[str, tuple[int, dict[str, np.ndarray]]] = {}
     rendered_tile_locks: dict[str, threading.Lock] = {}
     rendered_tile_locks_guard = threading.Lock()
@@ -841,6 +848,43 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             spot_arrays_cache[cache_key] = (stamp, values)
             return values
 
+    @app.post("/api/projects/{project_id}/registration/estimate")
+    def estimate_registration(project_id: str, request: RegistrationEstimateRequest) -> dict:
+        """Apply an explicit row assumption; preserve the original cache and report."""
+        with estimation_lock:
+            project = store.get_project(project_id)
+            if not project or project["status"] != "ready":
+                raise HTTPException(404, "Project not ready")
+            report = project["report"]
+            current = (report.get("spatial_mapping") or {}).get("estimation") or {}
+            if current.get("enabled"):
+                if (current.get("row_offset_steps") == request.row_offset_steps and
+                        current.get("max_completion_steps") == request.max_completion_steps):
+                    return project
+                raise HTTPException(409, "项目已有行号假设，请从原始配准结果创建另一份估计。")
+            source_cache = spot_cache(project_id, project)
+            try:
+                changed, arrays = estimate_cropped_mapping(
+                    report, load_spot_arrays(source_cache), request.row_offset_steps, request.max_completion_steps)
+            except (ValueError, KeyError, TypeError, np.linalg.LinAlgError) as error:
+                raise HTTPException(409, str(error)) from error
+            project_dir = data_dir / "projects" / project_id
+            cache_name = f"sbd-spots-assumed-row{request.row_offset_steps:+d}-edge{request.max_completion_steps}.npz"
+            destination = project_dir / cache_name
+            backup = project_dir / "report-before-row-estimate.json"
+            if destination.exists() or backup.exists():
+                raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
+            with backup.open("x", encoding="utf-8") as stream:
+                json.dump(report, stream, ensure_ascii=False, indent=2)
+            with destination.open("xb") as stream:
+                np.savez_compressed(stream, **arrays)
+            changed["spatial_mapping"]["spot_cache"] = cache_name
+            changed["spatial_mapping"]["estimation"]["original_report"] = backup.name
+            changed["spatial_mapping"]["estimation"]["original_spot_cache"] = source_cache.name
+            (project_dir / "report.json").write_text(json.dumps(changed, ensure_ascii=False, indent=2), encoding="utf-8")
+            store.update_project(project_id, "ready", {"report": changed})
+            return store.get_project(project_id)
+
     def heatmap_metadata(project_id: str) -> dict:
         path = data_dir / "projects" / project_id / "heatmap" / "active.json"
         if not path.is_file():
@@ -1137,6 +1181,9 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             "world_y": number("world_y"),
             "mapped": bool(data["mapped"][index]),
             "detected": bool(data["detected"][index]),
+            "identity_estimated": bool(data["identity_estimated"][index]) if "identity_estimated" in data else False,
+            "geometry_estimated": bool(data["geometry_estimated"][index]) if "geometry_estimated" in data else False,
+            "row_offset_steps": int(data["row_offset_steps"][index]) if "row_offset_steps" in data else 0,
             "calibration_version": calibration_version,
             "pit_score": number("pit_score"),
             "pit_offset_px": number("pit_offset_px"),
@@ -1211,6 +1258,9 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                   "world_y": float(data["world_y"][index]) if np.isfinite(data["world_y"][index]) else None,
                   "mapped": bool(data["mapped"][index]),
                   "detected": bool(data["detected"][index]),
+                  "identity_estimated": bool(data["identity_estimated"][index]) if "identity_estimated" in data else False,
+                  "geometry_estimated": bool(data["geometry_estimated"][index]) if "geometry_estimated" in data else False,
+                  "row_offset_steps": int(data["row_offset_steps"][index]) if "row_offset_steps" in data else 0,
                   "calibration_version": calibration_version} for index in indices]
         return {"items": items, "total": int(indices.size),
                 "detected_total": int(data["detected"][indices].astype(bool).sum()),
@@ -1376,12 +1426,14 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
         pre_coordinates = canonical_coordinates(report, data, "pre")
         after_coordinates = canonical_coordinates(report, data, "after")
         calibration_version = (report.get("spatial_mapping") or {}).get("calibration_version")
-        indices = np.flatnonzero(data["detected"].astype(bool))
+        estimated = bool(((report.get("spatial_mapping") or {}).get("estimation") or {}).get("enabled"))
+        indices = np.flatnonzero(data["mapped" if estimated else "detected"].astype(bool))
         output = io.StringIO(newline="")
         fieldnames = ["spot_id", "raster", "pre_x", "pre_y", "after_x", "after_y",
                       "world_x", "world_y",
                       "original_x", "original_y", "detected", "pit_score", "pit_offset_px",
-                      "field_key", "field_label", "value", "calibration_version"]
+                      "field_key", "field_label", "value", "calibration_version",
+                      "identity_estimated", "geometry_estimated", "row_offset_steps"]
         writer = csv.DictWriter(output, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for index in indices:

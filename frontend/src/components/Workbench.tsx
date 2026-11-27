@@ -193,7 +193,15 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   const maldiAvailable = Boolean(mapping?.available && mapping.spot_cache);
   const automaticValuesAvailable = maldiAvailable && mapping?.automatic_values_enabled !== false;
   const allMappedRasters = (mapping?.mapped_rasters?.length ?? 0) > 1;
-  const identityNotice = mapping?.automatic_values_enabled === false
+  const estimatedMapping = mapping?.estimation?.enabled === true;
+  const estimatedStatus = language === 'zh' ? '估计配准 · 编号未验证' : 'Estimated registration · IDs unverified';
+  const assumedRowOffset = mapping?.estimation?.row_offset_steps ?? 3;
+  const assumedRowOffsetText = `${assumedRowOffset >= 0 ? '+' : ''}${assumedRowOffset}`;
+  const identityNotice = estimatedMapping
+    ? (language === 'zh'
+      ? `行号按 ${assumedRowOffsetText} 行假设；少量边界位置为估计，SBD 强度仍为原始测量值。行号身份尚未验证，原始数据保留。${mapping?.automatic_values_enabled === false ? '自动取值和带值导出暂不可用。' : '自动取值和导出使用此估计配准。'}`
+      : `Row identity assumes a ${assumedRowOffsetText}-row offset; a few boundary positions are estimated, while SBD intensities remain original measurements. Row identity is unverified and raw data is preserved. ${mapping?.automatic_values_enabled === false ? 'Automatic values and value exports are disabled.' : 'Automatic values and exports use this estimated registration.'}`)
+    : mapping?.automatic_values_enabled === false
     ? (language === 'zh'
       ? `${mapping.mapped_rasters?.length ?? 0} 个采样区域已配准。裁切方向的绝对行号待复核（约 ±${mapping.identity_validation?.row_offset_uncertainty_steps ?? '?'} 行）；可查看网格，自动取值和带值导出暂不可用。`
       : `${mapping.mapped_rasters?.length ?? 0} acquisition regions aligned. Absolute row IDs along the cropped axis need review (about ±${mapping.identity_validation?.row_offset_uncertainty_steps ?? '?'} rows). Grid viewing is available; automatic values and value exports are disabled.`)
@@ -659,7 +667,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   };
 
   const handleSpotSelect = async (point: {x: number; y: number; layer: string}) => {
-    if (identityNotice) {
+    if (mapping?.automatic_values_enabled === false) {
       messageApi.info(identityNotice);
       return;
     }
@@ -696,7 +704,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
 
   const footprintWorld = pitDetection?.spot_size_world?.[0];
   const footprintPixels = pitDetection?.spot_size_pre_px?.[0];
-  const reliableScale = maldiAvailable && mapping?.status === 'calibrated' &&
+  const reliableScale = !estimatedMapping && maldiAvailable && mapping?.status === 'calibrated' &&
     Number.isFinite(footprintWorld) && Number(footprintWorld) > 0 &&
     Number.isFinite(footprintPixels) && Number(footprintPixels) > 0 &&
     Number.isFinite(pixelsPerImagePixel) && pixelsPerImagePixel > 0;
@@ -717,7 +725,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
     ? t.workbench.coordEmpty
     : t.workbench.coordPrefix(Math.round(viewport.imageX).toLocaleString(), Math.round(viewport.imageY).toLocaleString());
   const projectLabel = projectName(project, language);
-  const mappingSuccess = mapping?.status === 'calibrated';
+  const mappingSuccess = !estimatedMapping && mapping?.status === 'calibrated';
 
   const handleGoHome = () => {
     spotRequestRef.current += 1;
@@ -747,7 +755,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
           projectTitle={projectLabel}
           projectTooltip={`${projectLabel} · ${project.id.slice(0, 8)}`}
           status={!mappingSuccess ? {
-            label: mapping?.available ? t.workbench.pendingReview : t.workbench.imageReady,
+            label: estimatedMapping ? estimatedStatus : mapping?.available ? t.workbench.pendingReview : t.workbench.imageReady,
             tone: 'warning',
           } : undefined}
           center={
@@ -995,7 +1003,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   <section className="control-section project-summary">
                     <div className="section-heading"><span><TranslatedText text={t.workbench.projectInfo} /></span></div>
                     <div className="summary-row"><span><TranslatedText text={t.workbench.projectName} /></span><strong title={projectLabel}><TranslatedText text={projectLabel} /></strong></div>
-                    {!mappingSuccess && <div className="summary-row"><span><TranslatedText text={t.workbench.regStatus} /></span><strong className="summary-muted"><TranslatedText text={mapping?.automatic_values_enabled === false ? (language === 'zh' ? '区域已配准，编号待复核' : 'Regions aligned; IDs need review') : mapping?.available ? t.workbench.pendingReview : report?.maldi_data?.available ? t.workbench.sbdReadNotMapped : t.workbench.noMassSpecData} /></strong></div>}
+                    {!mappingSuccess && <div className="summary-row"><span><TranslatedText text={t.workbench.regStatus} /></span><strong className="summary-muted"><TranslatedText text={estimatedMapping ? estimatedStatus : mapping?.automatic_values_enabled === false ? (language === 'zh' ? '区域已配准，编号待复核' : 'Regions aligned; IDs need review') : mapping?.available ? t.workbench.pendingReview : report?.maldi_data?.available ? t.workbench.sbdReadNotMapped : t.workbench.noMassSpecData} /></strong></div>}
                     <div className="summary-row"><span><TranslatedText text={t.workbench.sbdSpots} /></span><strong>{report?.maldi_data?.spot_count?.toLocaleString() ?? '—'}</strong></div>
                     <div className="summary-row"><span><TranslatedText text={t.workbench.mappedSpots} /></span><strong>{mapping?.mapped_spot_count?.toLocaleString() ?? '—'}</strong></div>
                   </section>
@@ -1316,6 +1324,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
 
           {/* Center Stage: Canvas + Resizable Bottom Spectrum/Data Panel */}
           <div ref={centerRef} className="wb-center">
+            {estimatedMapping && <Alert type="warning" showIcon message={<TranslatedText text={identityNotice} />} />}
             <main className="wb-canvas-stage">
               {viewLoaded ? (
                 <div className="canvas-shell" style={{height: '100%'}}>
