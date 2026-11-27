@@ -16,6 +16,7 @@ export function WorkbenchReportView({
   mappingSuccess,
   autoPitTotal,
   onProjectChange,
+  upwardOffsetSign,
 }: {
   projectId: string;
   report: Report;
@@ -26,6 +27,7 @@ export function WorkbenchReportView({
   mappingSuccess: boolean;
   autoPitTotal: number;
   onProjectChange: (project: Project) => void;
+  upwardOffsetSign: number | null;
 }) {
   const {t, language} = useI18n();
   const estimatedMapping = mapping?.estimation?.enabled === true;
@@ -57,7 +59,7 @@ export function WorkbenchReportView({
         </div>
       </div>
 
-      <RegistrationEstimateControl projectId={projectId} mapping={mapping} onApplied={onProjectChange} />
+      <RegistrationEstimateControl projectId={projectId} mapping={mapping} upwardOffsetSign={upwardOffsetSign} onApplied={onProjectChange} />
 
       <div className="report-metrics wb-report-metrics">
         <div>

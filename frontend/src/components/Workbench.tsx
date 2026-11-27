@@ -89,6 +89,7 @@ import {
   type ScaleMode,
 } from '../ionHeatmap';
 import {formatMz, rangeToIonTarget} from '../spectrumUtils';
+import {upwardRowOffsetSign} from '../registrationAdjustment';
 
 const EMPTY_HEATMAP_COLORS: HeatmapColors = new Map();
 const DEFAULT_SIDEBAR_WIDTH = 296;
@@ -355,7 +356,18 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
         if (active) messageApi.error(t.workbench.failedLoadSpots(errorText(error, language)));
       });
     return () => { active = false; };
-  }, [maldiAvailable, allMappedRasters, mapping?.detected_pit_count, mapping?.primary_raster, messageApi, project?.id, project?.status]);
+  }, [maldiAvailable, allMappedRasters, mapping?.calibration_version, mapping?.detected_pit_count, mapping?.primary_raster, messageApi, project?.id, project?.status]);
+
+  useEffect(() => {
+    spotRequestRef.current += 1;
+    setSelectedSpot(null);
+    setSpotLoading(false);
+  }, [mapping?.calibration_version]);
+
+  const upwardOffsetSign = useMemo(
+    () => upwardRowOffsetSign(gridPoints, mapping?.identity_validation?.cropped_axis),
+    [gridPoints, mapping?.identity_validation?.cropped_axis],
+  );
 
   useEffect(() => {
     ionRequestRef.current += 1;
@@ -1260,7 +1272,14 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
                   mapping={mapping}
                   mappingSuccess={mappingSuccess}
                   autoPitTotal={autoPitTotal}
-                  onProjectChange={onProjectChange}
+                  onProjectChange={(updated) => {
+                    if (updated.report?.spatial_mapping?.calibration_version !== mapping?.calibration_version) {
+                      setViewerInitial({...viewportRef.current, layer: currentLayer});
+                      setGridPoints([]);
+                    }
+                    onProjectChange(updated);
+                  }}
+                  upwardOffsetSign={upwardOffsetSign}
                 />
               )}
 
@@ -1330,7 +1349,7 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
               {viewLoaded ? (
                 <div className="canvas-shell" style={{height: '100%'}}>
                   <CanvasViewer
-                    key={project.id}
+                    key={`${project.id}:${mapping?.calibration_version ?? ''}`}
                     projectId={project.id}
                     report={report}
                     layer={currentLayer}

@@ -114,7 +114,7 @@ def test_assumed_rows_api_preserves_original_cache_and_labels_exports(tmp_path):
         assert json.loads((project_dir / 'report-before-row-estimate.json').read_text()) == report
         assert mapping['spot_cache'] != cache.name
         assert client.post('/api/projects/cropped/registration/estimate', json={}).status_code == 200
-        assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': 4}).status_code == 409
+        assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': 5}).status_code == 422
         assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': 3.5}).status_code == 422
         overlay = client.get('/api/projects/cropped/spots/overlay').json()
         assert any(item['geometry_estimated'] for item in overlay['items'])
@@ -132,3 +132,41 @@ def test_assumed_rows_api_preserves_original_cache_and_labels_exports(tmp_path):
         assert len(rows) == overlay['total']
         assert any(row['geometry_estimated'] == 'True' and row['detected'] == 'False' for row in rows)
         assert all(row['identity_estimated'] == 'True' and row['row_offset_steps'] == '3' for row in rows)
+
+
+def test_repeated_row_adjustments_use_original_mapping_and_can_return_to_prior_offset(tmp_path):
+    report, arrays = cropped_fixture()
+    project_dir = tmp_path / 'projects' / 'cropped'
+    project_dir.mkdir(parents=True)
+    cache = project_dir / 'sbd-spots.npz'
+    np.savez_compressed(cache, **arrays)
+    original_bytes = cache.read_bytes()
+    store = Store(tmp_path)
+    store.create_project('cropped', 'unused', 'Cropped', 'directory')
+    store.update_project('cropped', 'ready', {'report': report})
+    store.close()
+    with TestClient(create_app(tmp_path)) as client:
+        # Return to cached offsets and change edge completion too.
+        for offset, completion in [(0, 0), (1, 0), (2, 0), (1, 0), (-4, 2), (4, 0), (0, 0)]:
+            response = client.post('/api/projects/cropped/registration/estimate', json={
+                'row_offset_steps': offset, 'max_completion_steps': completion,
+            })
+            assert response.status_code == 200, response.text
+            mapping = response.json()['report']['spatial_mapping']
+            assert mapping['estimation']['row_offset_steps'] == offset
+            assert mapping['estimation']['max_completion_steps'] == completion
+            _, expected = estimate_cropped_mapping(report, arrays, offset, completion)
+            with np.load(project_dir / mapping['spot_cache']) as actual:
+                for key in ['pre_x', 'pre_y', 'mapped', 'detected', 'spot_id', 'value_0']:
+                    np.testing.assert_allclose(actual[key], expected[key], equal_nan=True)
+            assert cache.read_bytes() == original_bytes
+            assert json.loads((project_dir / 'report-before-row-estimate.json').read_text()) == report
+            assert client.get('/api/projects/cropped/spots/overlay?mapped=true').json()['total'] == int(expected['mapped'].sum())
+        assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': -5}).status_code == 422
+    # Subsequent sessions can also adjust a previously estimated project.
+    with TestClient(create_app(tmp_path)) as client:
+        response = client.post('/api/projects/cropped/registration/estimate', json={
+            'row_offset_steps': -1, 'max_completion_steps': 0,
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()['report']['spatial_mapping']['estimation']['row_offset_steps'] == -1

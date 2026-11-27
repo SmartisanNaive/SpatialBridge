@@ -232,7 +232,7 @@ function RedesignedApp() {
     content = <ProcessingScreen project={activeProject} onHome={navigateHome} connectionError={connectionError || undefined} />;
   } else {
     content = <Suspense fallback={routeLoading}><Workbench
-      key={`${activeProject.id}:${activeProject.report?.spatial_mapping?.calibration_version ?? ''}`}
+      key={activeProject.id}
       project={activeProject}
       onHome={navigateHome}
       onProjectChange={(updated) => {

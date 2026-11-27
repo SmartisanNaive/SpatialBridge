@@ -857,27 +857,35 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 raise HTTPException(404, "Project not ready")
             report = project["report"]
             current = (report.get("spatial_mapping") or {}).get("estimation") or {}
+            project_dir = data_dir / "projects" / project_id
+            backup = project_dir / "report-before-row-estimate.json"
             if current.get("enabled"):
                 if (current.get("row_offset_steps") == request.row_offset_steps and
                         current.get("max_completion_steps") == request.max_completion_steps):
                     return project
-                raise HTTPException(409, "项目已有行号假设，请从原始配准结果创建另一份估计。")
-            source_cache = spot_cache(project_id, project)
+                try:
+                    report = json.loads(backup.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as error:
+                    raise HTTPException(409, "无法读取原始配准，请检查配准备份。") from error
+            elif backup.exists():
+                raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
+            # Every adjustment starts from the original model and measurements.
+            source_cache = spot_cache(project_id, {"report": report})
             try:
                 changed, arrays = estimate_cropped_mapping(
                     report, load_spot_arrays(source_cache), request.row_offset_steps, request.max_completion_steps)
             except (ValueError, KeyError, TypeError, np.linalg.LinAlgError) as error:
                 raise HTTPException(409, str(error)) from error
-            project_dir = data_dir / "projects" / project_id
             cache_name = f"sbd-spots-assumed-row{request.row_offset_steps:+d}-edge{request.max_completion_steps}.npz"
             destination = project_dir / cache_name
-            backup = project_dir / "report-before-row-estimate.json"
-            if destination.exists() or backup.exists():
-                raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
-            with backup.open("x", encoding="utf-8") as stream:
-                json.dump(report, stream, ensure_ascii=False, indent=2)
-            with destination.open("xb") as stream:
-                np.savez_compressed(stream, **arrays)
+            if not current.get("enabled"):
+                if destination.exists():
+                    raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
+                with backup.open("x", encoding="utf-8") as stream:
+                    json.dump(report, stream, ensure_ascii=False, indent=2)
+            if not destination.exists():
+                with destination.open("xb") as stream:
+                    np.savez_compressed(stream, **arrays)
             changed["spatial_mapping"]["spot_cache"] = cache_name
             changed["spatial_mapping"]["estimation"]["original_report"] = backup.name
             changed["spatial_mapping"]["estimation"]["original_spot_cache"] = source_cache.name
