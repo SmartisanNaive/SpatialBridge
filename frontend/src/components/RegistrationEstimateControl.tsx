@@ -48,15 +48,15 @@ export function RegistrationEstimateControl({projectId, mapping, onApplied}: {
       {estimation?.enabled ? (
         <div className="sidebar-empty-note">
           {zh
-            ? `已按 ${estimation.row_offset_steps >= 0 ? '+' : ''}${estimation.row_offset_steps} 行假设启用取值，边界补全 ${estimation.max_completion_steps} 格。离子热图和导出使用估计对应关系，绝对行号仍待复核。原始配准已备份。`
-            : `Values enabled with a ${estimation.row_offset_steps >= 0 ? '+' : ''}${estimation.row_offset_steps} row assumption and ${estimation.max_completion_steps} edge steps. Heatmaps and exports use estimated identities; absolute row IDs still need review. The original registration is backed up.`}
+            ? `行偏移 ${estimation.row_offset_steps >= 0 ? '+' : ''}${estimation.row_offset_steps} 行，边界补全 ${estimation.max_completion_steps} 格。`
+            : `Row offset ${estimation.row_offset_steps >= 0 ? '+' : ''}${estimation.row_offset_steps}, edge completion ${estimation.max_completion_steps} steps.`}
         </div>
       ) : (
         <>
           <div className="sidebar-empty-note">
             {zh
-              ? `采样区域已配准，但裁切方向的绝对行号约有 ±${identity?.row_offset_uncertainty_steps ?? '?'} 行不确定性。可按行号假设恢复离子热图、点位取值和带值导出，结果会标记为估计配准。`
-              : `Regions are aligned, but absolute row IDs have about ±${identity?.row_offset_uncertainty_steps ?? '?'} rows of uncertainty. Apply a row assumption to enable ion heatmaps, spot values and value exports, marked as estimated registration.`}
+              ? '设置行偏移并应用估计配准，即可启用离子热图、点位取值和导出。'
+              : 'Set a row offset and apply estimated registration to enable ion heatmaps, spot values and exports.'}
           </div>
           <div className="parameter-block">
             <label className="parameter-label" htmlFor="registration-row-offset">{zh ? '行号偏移' : 'Row offset'}</label>
@@ -90,8 +90,8 @@ export function RegistrationEstimateControl({projectId, mapping, onApplied}: {
           </div>
           <div className="sidebar-empty-note">
             {zh
-              ? '正偏移将当前估计的第 r 行对应到 SBD 第 r+N 行。默认保持当前位置且不外推边界；这不会确认绝对行号。强度使用原始 SBD 测量值。应用时会备份原始配准，当前项目仅可应用一次，请核对参数后操作。'
-              : 'A positive offset assigns estimated row r to SBD row r+N. Defaults keep current positions without edge extrapolation; absolute IDs remain unverified. Intensities come from the original SBD. Applying backs up the original registration and is allowed once per project; review the parameters first.'}
+              ? '正偏移 N 行表示对应到 SBD 第 r+N 行。默认偏移 0 行、不补全边界。每个项目可应用一次。'
+              : 'A positive offset of N maps row r to SBD row r+N. Defaults: 0 rows, no edge completion. Apply once per project.'}
           </div>
           <Button type="primary" block loading={loading} onClick={() => void apply()} style={{marginTop: 12}}>
             {zh ? '应用估计配准，启用离子热图' : 'Apply estimate and enable ion heatmaps'}
