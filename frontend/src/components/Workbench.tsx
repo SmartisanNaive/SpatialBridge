@@ -191,6 +191,13 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   const report = project.report;
   const mapping = report?.spatial_mapping;
   const maldiAvailable = Boolean(mapping?.available && mapping.spot_cache);
+  const automaticValuesAvailable = maldiAvailable && mapping?.automatic_values_enabled !== false;
+  const allMappedRasters = (mapping?.mapped_rasters?.length ?? 0) > 1;
+  const identityNotice = mapping?.automatic_values_enabled === false
+    ? (language === 'zh'
+      ? `${mapping.mapped_rasters?.length ?? 0} 个采样区域已配准。裁切方向的绝对行号待复核（约 ±${mapping.identity_validation?.row_offset_uncertainty_steps ?? '?'} 行）；可查看网格，自动取值和带值导出暂不可用。`
+      : `${mapping.mapped_rasters?.length ?? 0} acquisition regions aligned. Absolute row IDs along the cropped axis need review (about ±${mapping.identity_validation?.row_offset_uncertainty_steps ?? '?'} rows). Grid viewing is available; automatic values and value exports are disabled.`)
+    : '';
   const valueFields = mapping?.value_fields?.length ? mapping.value_fields : (report?.maldi_data?.value_fields ?? []);
   const selectedFieldKey = valueFields[0]?.key ?? '';
 
@@ -335,7 +342,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
       return;
     }
     let active = true;
-    apiFetch<SpotOverlayResponse>(`/projects/${project!.id}/spots/overlay?mapped=true&raster=${mapping?.primary_raster ?? 0}`)
+    apiFetch<SpotOverlayResponse>(`/projects/${project!.id}/spots/overlay?mapped=true${allMappedRasters ? '' : `&raster=${mapping?.primary_raster ?? 0}`}`)
       .then((result) => {
         if (!active) return;
         setGridPoints(result.items);
@@ -346,7 +353,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
         if (active) messageApi.error(t.workbench.failedLoadSpots(errorText(error, language)));
       });
     return () => { active = false; };
-  }, [maldiAvailable, mapping?.detected_pit_count, mapping?.primary_raster, messageApi, project?.id, project?.status]);
+  }, [maldiAvailable, allMappedRasters, mapping?.detected_pit_count, mapping?.primary_raster, messageApi, project?.id, project?.status]);
 
   useEffect(() => {
     ionRequestRef.current += 1;
@@ -380,14 +387,15 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   }, [project.id, project.status, maldiAvailable, spectraVersion]);
 
   const ionBuilt = useMemo(
-    () => (ionData ? buildIonHeatmapColors(ionData, ionConfig, mapping?.primary_raster ?? 0) : null),
-    [ionData, ionConfig, mapping?.primary_raster],
+    () => (ionData ? buildIonHeatmapColors(ionData, ionConfig, allMappedRasters ? undefined : mapping?.primary_raster ?? 0) : null),
+    [ionData, ionConfig, allMappedRasters, mapping?.primary_raster],
   );
-  const canvasShowHeatmap = Boolean(showIonHeatmap && ionBuilt);
+  const canvasShowHeatmap = Boolean(showIonHeatmap && ionBuilt && automaticValuesAvailable);
   const canvasHeatmapColors = ionBuilt ? ionBuilt.colors : EMPTY_HEATMAP_COLORS;
   const activeIonChannel = ionData ? (ionData.channels[ionConfig.channelIndex] ?? ionData.channels[0]) : undefined;
 
   const handleApplyIonHeatmap = (data: IonExtractionResult, channelIndex: number) => {
+    if (!automaticValuesAvailable) return;
     const safeIdx = Math.min(Math.max(0, channelIndex), Math.max(0, data.channels.length - 1));
     setIonData(data);
     setIonConfig((prev) => ({...prev, channelIndex: safeIdx}));
@@ -405,6 +413,10 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   };
 
   const extractIonTargets = async (targets: IonTargetSpec[], append = false) => {
+    if (!automaticValuesAvailable) {
+      setIonError(identityNotice || t.workbench.ionHeatmapNeedMapping);
+      return;
+    }
     const existingTargets: IonTargetSpec[] = append && ionData?.channels.length
       ? ionData.channels.map((c) => ({mz: c.mz, tolerance: c.tolerance, unit: c.unit}))
       : [];
@@ -647,6 +659,10 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   };
 
   const handleSpotSelect = async (point: {x: number; y: number; layer: string}) => {
+    if (identityNotice) {
+      messageApi.info(identityNotice);
+      return;
+    }
     if (!maldiAvailable) {
       messageApi.info(t.workbench.noCachedSbdSpots);
       return;
@@ -695,7 +711,8 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   const scaleBarWidth = scaleDistance > 0 ? Math.max(24, Math.min(120, scaleDistance * pixelsPerMicron)) : 28;
   const scaleLabel = scaleDistance >= 1000 ? `${(scaleDistance / 1000).toFixed(scaleDistance % 1000 ? 1 : 0)} mm` : `${scaleDistance} μm`;
   const scaleText = reliableScale && scaleDistance > 0 ? `${scaleLabel} · ~${scaleBarWidth.toFixed(1)} px` : t.workbench.scaleUnavailable;
-  const rasterText = mapping?.primary_raster == null ? 'Raster —' : `Raster ${mapping.primary_raster}`;
+  const rasterText = allMappedRasters ? `Raster ${mapping?.mapped_rasters?.join(', ')}`
+    : mapping?.primary_raster == null ? 'Raster —' : `Raster ${mapping.primary_raster}`;
   const coordinateText = viewport.imageX == null || viewport.imageY == null
     ? t.workbench.coordEmpty
     : t.workbench.coordPrefix(Math.round(viewport.imageX).toLocaleString(), Math.round(viewport.imageY).toLocaleString());
@@ -852,8 +869,8 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   </button>
                 </Tooltip>
               </div>
-              <Tooltip title={<TranslatedText text={maldiAvailable ? t.workbench.exportCsvTooltip : t.workbench.exportCsvNoDataTooltip} />}>
-                <Button type="text" icon={<DownloadOutlined />} disabled={!maldiAvailable} href={maldiAvailable ? `${apiUrl(`/projects/${project.id}/burn-pits.csv`)}${selectedFieldKey ? `?field=${encodeURIComponent(selectedFieldKey)}` : ''}` : undefined} target="_blank"><TranslatedText text={t.workbench.exportCsvBtn} /></Button>
+              <Tooltip title={<TranslatedText text={identityNotice || (automaticValuesAvailable ? t.workbench.exportCsvTooltip : t.workbench.exportCsvNoDataTooltip)} />}>
+                <Button type="text" icon={<DownloadOutlined />} disabled={!automaticValuesAvailable} href={automaticValuesAvailable ? `${apiUrl(`/projects/${project.id}/burn-pits.csv`)}${selectedFieldKey ? `?field=${encodeURIComponent(selectedFieldKey)}` : ''}` : undefined} target="_blank"><TranslatedText text={t.workbench.exportCsvBtn} /></Button>
               </Tooltip>
             </>
           }
@@ -866,7 +883,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 {key: 'report', label: t.workbench.activityReport},
                 {key: 'spectrum', label: t.workbench.panelSpectrumPicker},
                 {key: 'inspector', label: t.workbench.inspectorTitle},
-                {key: 'export', label: t.workbench.exportCsvAction, disabled: !maldiAvailable},
+                {key: 'export', label: t.workbench.exportCsvAction, disabled: !automaticValuesAvailable},
                 {key: 'lang', label: language === 'zh' ? 'English (EN)' : '中文版 (ZH)'},
                 {key: 'home', label: t.common.backHome},
               ], onClick: ({key}) => {
@@ -876,7 +893,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                 }
                 if (key === 'spectrum') openBottomPanel('picker');
                 if (key === 'inspector') setInspectorOpen((v) => !v);
-                if (key === 'export' && maldiAvailable) window.open(`${apiUrl(`/projects/${project.id}/burn-pits.csv`)}${selectedFieldKey ? `?field=${encodeURIComponent(selectedFieldKey)}` : ''}`, '_blank');
+                if (key === 'export' && automaticValuesAvailable) window.open(`${apiUrl(`/projects/${project.id}/burn-pits.csv`)}${selectedFieldKey ? `?field=${encodeURIComponent(selectedFieldKey)}` : ''}`, '_blank');
                 if (key === 'lang') toggleLanguage();
                 if (key === 'home') handleGoHome();
               }}}
@@ -978,7 +995,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   <section className="control-section project-summary">
                     <div className="section-heading"><span><TranslatedText text={t.workbench.projectInfo} /></span></div>
                     <div className="summary-row"><span><TranslatedText text={t.workbench.projectName} /></span><strong title={projectLabel}><TranslatedText text={projectLabel} /></strong></div>
-                    {!mappingSuccess && <div className="summary-row"><span><TranslatedText text={t.workbench.regStatus} /></span><strong className="summary-muted"><TranslatedText text={mapping?.available ? t.workbench.pendingReview : report?.maldi_data?.available ? t.workbench.sbdReadNotMapped : t.workbench.noMassSpecData} /></strong></div>}
+                    {!mappingSuccess && <div className="summary-row"><span><TranslatedText text={t.workbench.regStatus} /></span><strong className="summary-muted"><TranslatedText text={mapping?.automatic_values_enabled === false ? (language === 'zh' ? '区域已配准，编号待复核' : 'Regions aligned; IDs need review') : mapping?.available ? t.workbench.pendingReview : report?.maldi_data?.available ? t.workbench.sbdReadNotMapped : t.workbench.noMassSpecData} /></strong></div>}
                     <div className="summary-row"><span><TranslatedText text={t.workbench.sbdSpots} /></span><strong>{report?.maldi_data?.spot_count?.toLocaleString() ?? '—'}</strong></div>
                     <div className="summary-row"><span><TranslatedText text={t.workbench.mappedSpots} /></span><strong>{mapping?.mapped_spot_count?.toLocaleString() ?? '—'}</strong></div>
                   </section>
@@ -1015,6 +1032,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                     {!maldiAvailable && <div className="sidebar-empty-note"><TranslatedText text={report?.maldi_data?.available
                       ? t.workbench.sbdNotMappedWarning(mapping?.reason ? errorText(mapping.reason, language) : undefined)
                       : t.workbench.noSbdWarning} /></div>}
+                    {identityNotice && <div className="sidebar-empty-note"><TranslatedText text={identityNotice} /></div>}
                   </section>
 
                   <Collapse className="sidebar-collapse" ghost items={[{
@@ -1038,12 +1056,12 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                       size="small"
                       aria-label={t.workbench.ionHeatmapToggle}
                       checked={showIonHeatmap}
-                      disabled={!ionBuilt || !maldiAvailable}
+                      disabled={!ionBuilt || !automaticValuesAvailable}
                       onChange={setShowIonHeatmap}
                     />
                   </div>
-                  {!maldiAvailable ? (
-                    <div className="sidebar-empty-note"><TranslatedText text={t.workbench.ionHeatmapNeedMapping} /></div>
+                  {!automaticValuesAvailable ? (
+                    <div className="sidebar-empty-note"><TranslatedText text={identityNotice || t.workbench.ionHeatmapNeedMapping} /></div>
                   ) : spectraAvailable === false ? (
                     <>
                       <div className="sidebar-empty-note"><TranslatedText text={t.workbench.ionHeatmapNeedFullSbd} /></div>
@@ -1466,7 +1484,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                           embedded
                           onToggleOpen={setBottomOpen}
                           onMetaChange={setSpectraMeta}
-                          canOverlay={maldiAvailable}
+                          canOverlay={automaticValuesAvailable}
                           ionData={ionData}
                           activeChannelIndex={ionConfig.channelIndex}
                           ionLoading={ionLoading}
@@ -1500,7 +1518,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                           projectId={project.id}
                           initialIons={ionData}
                           activeChannelIndex={ionConfig.channelIndex}
-                          canOverlay={maldiAvailable}
+                          canOverlay={automaticValuesAvailable}
                           onApplyIonHeatmap={handleApplyIonHeatmap}
                           onSourceReady={(available) => {
                             setSpectraAvailable(available);
@@ -1565,7 +1583,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                     key={`${project.id}:${selectedSpot.spot_id}`}
                     projectId={project.id}
                     spotId={selectedSpot.spot_id}
-                    canOverlay={maldiAvailable}
+                    canOverlay={automaticValuesAvailable}
                     onMapPeak={(mz) => void extractIonTargets([{mz: Number(mz.toFixed(6)), tolerance: quickTolerance, unit: quickUnit}], false)}
                     onOpenData={() => openBottomPanel('table')}
                   />
@@ -1573,7 +1591,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                     <div className="inspector-section">
                       <div className="inspector-label"><TranslatedText text={t.workbench.ionHeatmapSpotValue} /></div>
                       <Typography.Paragraph type="secondary"><TranslatedText text={t.workbench.ionHeatmapSpotDesc} /></Typography.Paragraph>
-                      {selectedSpot.raster === (mapping?.primary_raster ?? 0) && ionBuilt.values.has(selectedSpot.spot_id) ? (
+                      {(allMappedRasters || selectedSpot.raster === (mapping?.primary_raster ?? 0)) && ionBuilt.values.has(selectedSpot.spot_id) ? (
                         <div className="inspector-value is-selected">
                           <span>m/z {activeIonChannel.mz} (±{activeIonChannel.tolerance} {activeIonChannel.unit})</span>
                           <strong>

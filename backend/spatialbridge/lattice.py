@@ -30,7 +30,7 @@ def _stats(values: np.ndarray) -> dict[str, float]:
             "p99_px": float(np.percentile(finite, 99))}
 
 
-def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+def trace_lattices(points: np.ndarray, pitch: float) -> list[tuple[np.ndarray, np.ndarray, dict[str, Any]]]:
     """Connect near-axis neighbours, allowing one or two missing nodes.
 
     Integer coordinates are arbitrary until :func:`match_outline` aligns them
@@ -39,8 +39,7 @@ def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndar
     """
     values = np.asarray(points, dtype=np.float32)
     if values.ndim != 2 or values.shape[1] != 2 or len(values) < 24:
-        return values[:0], np.empty((0, 2), dtype=np.int32), {"component_count": 0, "connected_count": 0,
-                                                               "cycle_conflicts": 0}
+        return []
     cv2.setRNGSeed(0)
     tree = cv2.flann_Index(values, dict(algorithm=1, trees=4))
     edges: list[tuple[float, int, int, int, int]] = []
@@ -81,14 +80,18 @@ def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndar
                 elif np.any(indices[neighbour] != expected):
                     conflicts += 1
         groups.append((group, conflicts))
-    group, conflicts = max(groups, key=lambda item: len(item[0]))
-    selected = np.asarray(group, dtype=np.int64)
-    return values[selected].astype(float), indices[selected], {
-        "component_count": int(len(values)),
-        "connected_count": int(len(selected)),
-        "cycle_conflicts": int(conflicts // 2),
-        "missing_link_tolerance_steps": 2,
-    }
+    return [(values[np.asarray(group, dtype=np.int64)].astype(float),
+             indices[np.asarray(group, dtype=np.int64)], {
+                 "component_count": int(len(values)), "connected_count": len(group),
+                 "cycle_conflicts": int(conflicts // 2), "missing_link_tolerance_steps": 2,
+             }) for group, conflicts in sorted(groups, key=lambda item: len(item[0]), reverse=True)
+            if len(group) >= 24]
+
+
+def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    groups = trace_lattices(points, pitch)
+    return groups[0] if groups else (np.empty((0, 2)), np.empty((0, 2), dtype=np.int32),
+                                    {"component_count": 0, "connected_count": 0, "cycle_conflicts": 0})
 
 
 def match_outline(indices: np.ndarray, original: np.ndarray, *,
@@ -353,11 +356,9 @@ def _serializable_model(model: dict[str, Any], domain: np.ndarray, pitch: float,
     return values
 
 
-def recover_optical_lattice(image: np.ndarray, scale: float, pitch: float
-                            ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """Recover visible pit neighbours without assigning any SBD spot IDs."""
-    empty = (np.empty((0, 2)), np.empty((0, 2), dtype=np.int32),
-             {"connected_count": 0, "cycle_conflicts": 0})
+def optical_pit_candidates(image: np.ndarray, scale: float, pitch: float) -> np.ndarray:
+    """Find visible pit centres without assigning regions or SBD spot IDs."""
+    empty = np.empty((0, 2))
     small_pitch = max(3.0, float(pitch) * float(scale))
     kernel = max(3, int(round(small_pitch * 2.1)) | 1)
     gray = np.asarray(image, dtype=np.float32)
@@ -374,7 +375,12 @@ def recover_optical_lattice(image: np.ndarray, scale: float, pitch: float
         (width > small_pitch * .25) & (width < small_pitch * 1.3) & \
         (height > small_pitch * .25) & (height < small_pitch * 1.3) & \
         (width / np.maximum(height, 1) > .5) & (width / np.maximum(height, 1) < 2)
-    return trace_lattice(centres[keep] / max(scale, 1e-9), pitch)
+    return centres[keep] / max(scale, 1e-9)
+
+
+def recover_optical_lattice(image: np.ndarray, scale: float, pitch: float
+                            ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    return trace_lattice(optical_pit_candidates(image, scale, pitch), pitch)
 
 
 def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
@@ -419,6 +425,16 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     matched_points = optical_points[matched_optical_indices]
     matched_indexed = indexed[matched_optical_indices]
     matched_world = world_primary[matched_sbd_indices]
+    return fit_matched_lattice(matched_world, matched_points, matched_indexed, world_values,
+                               base_matrix, pitch, spot_size_world, alignment, topology,
+                               len(optical_points), len(original_primary))
+
+
+def fit_matched_lattice(matched_world: np.ndarray, matched_points: np.ndarray, matched_indexed: np.ndarray,
+                        world_values: np.ndarray, base_matrix: np.ndarray, pitch: float,
+                        spot_size_world: np.ndarray | None, alignment: dict[str, Any], topology: dict[str, Any],
+                        optical_count: int, sbd_count: int) -> dict[str, Any] | None:
+    """Validate shared geometry independently of how spot identity was established."""
     holdout = _holdout_mask(matched_indexed)
     if holdout.sum() < 24 or (~holdout).sum() < 24:
         return None
@@ -439,10 +455,16 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
                                       **_stats(holdout_residual), "holdout_count": int(holdout.sum()),
                                       "train_count": int((~holdout).sum()), "regional": region,
                                       "max_regional_p95_px": float(max((item["p95_px"] for item in region), default=float("nan"))),
+                                      "all_points_p95_px": float(np.percentile(residual, 95)),
+                                      "all_points_max_regional_p95_px": float(max(
+                                          (item["p95_px"] for item in _regional_errors(residual, matched_indexed)),
+                                          default=float("nan"))),
                                   }, "health": health})
     passing = [item for item in candidate_results if item["validation"]["p95_px"] <= pitch * .25 and
                item["validation"]["median_px"] <= pitch * .12 and
                item["validation"]["max_regional_p95_px"] <= pitch * .35 and
+               item["validation"]["all_points_p95_px"] <= pitch * .25 and
+               item["validation"]["all_points_max_regional_p95_px"] <= pitch * .35 and
                not item["health"]["folding_rejected"] and not item["health"]["boundary_rejected"]]
     selected = passing[0] if passing else None
     if selected is None:
@@ -466,6 +488,11 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     final_predicted = final_design @ final_coefficients
     final_residual = np.linalg.norm(final_predicted - matched_points, axis=1)
     final_health = _model_health(final_model, domain, pitch)
+    final_regional = _regional_errors(final_residual, matched_indexed)
+    if (np.percentile(final_residual, 95) > pitch * .25 or
+            max((item["p95_px"] for item in final_regional), default=float("inf")) > pitch * .35 or
+            final_health["folding_rejected"] or final_health["boundary_rejected"]):
+        return None
     coordinate_model = _serializable_model(final_model, domain, pitch, final_health, spot_size_world)
     all_after = evaluate_coordinate_model(coordinate_model, world_values, enforce_domain=True)
 
@@ -498,12 +525,12 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
         "selection_rule": "lowest passing degree; higher degree requires p95 improvement >=15% and regional p95 no worse than 10%",
         "candidates": [{"degree": int(item["degree"]), "validation": item["validation"], "health": item["health"]}
                        for item in candidate_results],
-        "final_fit": {**_stats(final_residual), "regional": _regional_errors(final_residual, matched_indexed)},
+        "final_fit": {**_stats(final_residual), "regional": final_regional},
         "geometry": final_health,
     }
     topology = {**topology, "matched_count": int(len(matched_world)),
-                "unmatched_optical_count": int(len(optical_points) - len(matched_world)),
-                "sbd_primary_count": int(len(original_primary))}
+                "unmatched_optical_count": int(optical_count - len(matched_world)),
+                "sbd_primary_count": int(sbd_count)}
     return {
         "matrix": correction,
         "applied": True,

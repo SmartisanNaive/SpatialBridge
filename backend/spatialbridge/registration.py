@@ -689,6 +689,15 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
                 f"局部光学网格校准版本 {calibration_version}；不向完整 SBD 分布外推。",
                 "弹坑响应只用于确认节点，不改变 SBD 点位编号和 20 μm 物理尺寸。",
             ]
+        if spatial_mapping.get("automatic_values_enabled") is False:
+            identity = spatial_mapping.get("identity_validation") or {}
+            uncertainty = identity.get("row_offset_uncertainty_steps", 0)
+            limitations = [
+                f"{len(spatial_mapping.get('mapped_rasters') or [])} 个采样区域已通过完整列数和联合网格几何验证。",
+                f"上下裁切方向缺少原始边界；板图标记估计的绝对行号约有 ±{uncertainty:g} 行不确定性。",
+                "网格位置可用于区域叠加复核；候选点位编号尚未确认，自动取值和带值导出已禁用。",
+                "只显示图像覆盖的局部采样点，不把完整 SBD 压缩进当前视野。",
+            ]
     else:
         limitations = ["当前没有建立 SBD→显微图坐标链，自动灼烧坑检测和自动取值不可用。",
                        "当前为区域级前后图像对齐，不承诺细胞尺度精度。",

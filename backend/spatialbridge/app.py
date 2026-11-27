@@ -1088,6 +1088,11 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             return points[:, 0].astype(np.float32), points[:, 1].astype(np.float32)
         return data[f"{layer}_x"], data[f"{layer}_y"]
 
+    def require_spot_identity(report: dict) -> None:
+        mapping = report.get("spatial_mapping") or {}
+        if mapping.get("automatic_values_enabled") is False:
+            raise HTTPException(409, "采样区域已配准，但裁切方向的绝对行号尚未确认，暂不能按图像位置读取或导出 SBD 数值。")
+
     def spot_fields(report: dict) -> list[dict]:
         mapping = report.get("spatial_mapping") or {}
         return mapping.get("value_fields") or (report.get("maldi_data") or {}).get("value_fields") or []
@@ -1222,6 +1227,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
+        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
@@ -1323,6 +1329,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
+        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
@@ -1362,6 +1369,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
+        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
