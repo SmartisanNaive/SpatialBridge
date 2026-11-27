@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from spatialbridge.integration import _board_to_microscopy, build_spatial_mapping
+from spatialbridge import integration
+from spatialbridge.integration import _board_to_microscopy, _partial_board_to_microscopy, build_spatial_mapping
 from spatialbridge.registration import RegistrationError, transform_points
 
 
@@ -49,3 +50,57 @@ def test_three_file_import_checks_embedded_board_without_requiring_heatmap(tmp_p
     assert "内嵌板图" in result["reason"]
     assert "热图" not in result["reason"]
     assert artifacts is None
+
+
+def _mock_partial_observations(monkeypatch, points, indices):
+    markers = [{"centre": np.array([x, 50.]),
+                "corners": np.array([[x - 10, 40], [x + 10, 40], [x + 10, 60], [x - 10, 60]], dtype=float)}
+               for x in (50, 550)]
+    monkeypatch.setattr(integration, "load_gray", lambda path: (np.zeros((600, 600), dtype=np.uint8), 1.))
+    monkeypatch.setattr(integration, "dimensions", lambda path: (2000, 2000))
+    monkeypatch.setattr(integration, "detect_markers", lambda image, **kwargs: markers)
+    monkeypatch.setattr(integration, "_prepare_burn_pit_response",
+                        lambda path, pitch: {"image": np.zeros((600, 600), dtype=np.uint8), "scale": 1.})
+    monkeypatch.setattr(integration, "recover_optical_lattice", lambda *args:
+                        (points, indices, {"cycle_conflicts": 0, "connected_count": len(points)}))
+
+
+def test_partial_matching_can_choose_a_smaller_visible_raster(tmp_path, monkeypatch):
+    rng = np.random.default_rng(42)
+    original = np.array([[x, y] for x in range(50) for y in range(70)])
+    original = original[rng.random(len(original)) > .25]
+    crop = original[(original[:, 0] >= 12) & (original[:, 0] <= 29) &
+                    (original[:, 1] >= 15) & (original[:, 1] <= 39)]
+    points = np.column_stack((crop[:, 1] * 20 + 100, 900 - crop[:, 0] * 20)).astype(float)
+    _mock_partial_observations(monkeypatch, points, crop * [1, -1] + [7, 11])
+    other = np.array([[x, y] for x in range(200) for y in range(200)])
+    other = other[rng.random(len(other)) < .10] + [500, 500]
+    full_original = np.concatenate([other, original])
+    sbd = {"world_to_board": np.eye(3), "original": full_original,
+           "world": full_original.astype(float) * 20,
+           "raster": np.r_[np.zeros(len(other), dtype=int), np.ones(len(original), dtype=int)],
+           "spot_sizes": np.full((len(full_original), 2), 20.)}
+    registration, lattice, details = _partial_board_to_microscopy(tmp_path / "board.png", tmp_path / "after.png", sbd)
+
+    assert len(other) > len(original)
+    assert registration is not None
+    assert details["identity_resolved"]
+    assert lattice["primary_raster"] == 1
+    assert lattice["optical_validation"]["passed"]
+    assert np.isnan(lattice["coordinate_model_points"][:len(other)]).all()
+
+
+def test_partial_repeated_grid_reports_ambiguity_without_assigning_spots(tmp_path, monkeypatch):
+    original = np.array([[x, y] for x in range(50) for y in range(70)])
+    indices = np.array([[x, y] for x in range(12) for y in range(20)])
+    _mock_partial_observations(monkeypatch, indices.astype(float) * 20, indices)
+    sbd = {"world_to_board": np.eye(3), "original": original, "world": original.astype(float) * 20,
+           "raster": np.zeros(len(original), dtype=int), "spot_sizes": np.full((len(original), 2), 20.)}
+    registration, lattice, details = _partial_board_to_microscopy(tmp_path / "board.png", tmp_path / "after.png", sbd)
+
+    assert registration is None
+    assert lattice is None
+    assert details["observed_node_count"] == 240
+    assert not details["identity_resolved"]
+    assert "无法唯一确定" in details["reason"]
+    assert not (tmp_path / "sbd-spots.npz").exists()

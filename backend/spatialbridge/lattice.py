@@ -91,8 +91,14 @@ def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndar
     }
 
 
-def match_outline(indices: np.ndarray, original: np.ndarray) -> dict[str, Any] | None:
-    """Align the recovered lattice to the complete sparse SBD outline."""
+def match_outline(indices: np.ndarray, original: np.ndarray, *,
+                  allow_partial: bool = False) -> dict[str, Any] | None:
+    """Align a recovered lattice, checking translation ambiguity for crops.
+
+    A rectangular crop can fit thousands of SBD positions equally well. In
+    partial mode, the runner-up includes other translations of the *same*
+    orientation, not just mirrored hypotheses.
+    """
     original_values = np.asarray(original, dtype=np.int32)
     lattice_values = np.asarray(indices, dtype=np.int32)
     if original_values.ndim != 2 or lattice_values.ndim != 2 or not len(original_values) or not len(lattice_values):
@@ -117,16 +123,24 @@ def match_outline(indices: np.ndarray, original: np.ndarray) -> dict[str, Any] |
         scores = cv2.matchTemplate(observed, mask, cv2.TM_CCORR)
         best_position = np.array(np.unravel_index(int(scores.argmax()), scores.shape))
         offset = origin - (best_position - padding + minimum)
-        hypotheses.append({"signs": list(signs), "offset": offset.astype(int).tolist(),
-                           "overlap": int(round(float(scores[tuple(best_position)])))})
+        hypothesis = {"signs": list(signs), "offset": offset.astype(int).tolist(),
+                      "overlap": int(round(float(scores[tuple(best_position)])))}
+        if allow_partial:
+            scores[tuple(best_position)] = -1
+            hypothesis["runner_up_overlap"] = int(round(float(scores.max())))
+        hypotheses.append(hypothesis)
     if not hypotheses:
         return None
     hypotheses.sort(key=lambda item: item["overlap"], reverse=True)
     best = hypotheses[0]
     second_overlap = hypotheses[1]["overlap"] if len(hypotheses) > 1 else 0
     unique_count = len(np.unique(lattice_values, axis=0))
+    if allow_partial:
+        second_overlap = max(second_overlap, int(best.get("runner_up_overlap", 0)))
     margin = int(best["overlap"] - second_overlap)
     return {**best,
+            "partial_overlap": allow_partial,
+            "translation_resolved": bool(not allow_partial or margin >= max(8, unique_count * .0005)),
             "hypotheses": hypotheses,
             "overlap_fraction": float(best["overlap"] / max(unique_count, 1)),
             "orientation_margin_nodes": margin,
@@ -339,11 +353,38 @@ def _serializable_model(model: dict[str, Any], domain: np.ndarray, pitch: float,
     return values
 
 
+def recover_optical_lattice(image: np.ndarray, scale: float, pitch: float
+                            ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    """Recover visible pit neighbours without assigning any SBD spot IDs."""
+    empty = (np.empty((0, 2)), np.empty((0, 2), dtype=np.int32),
+             {"connected_count": 0, "cycle_conflicts": 0})
+    small_pitch = max(3.0, float(pitch) * float(scale))
+    kernel = max(3, int(round(small_pitch * 2.1)) | 1)
+    gray = np.asarray(image, dtype=np.float32)
+    if gray.ndim != 2:
+        return empty
+    background = cv2.boxFilter(gray, -1, (kernel, kernel))
+    binary = ((gray - background) > 5).astype(np.uint8)
+    count, _, stats, centres = cv2.connectedComponentsWithStats(binary, 8)
+    if count <= 1:
+        return empty
+    stats, centres = stats[1:], centres[1:]
+    area, width, height = stats[:, 4], stats[:, 2], stats[:, 3]
+    keep = (area > small_pitch ** 2 * .10) & (area < small_pitch ** 2 * .80) & \
+        (width > small_pitch * .25) & (width < small_pitch * 1.3) & \
+        (height > small_pitch * .25) & (height < small_pitch * 1.3) & \
+        (width / np.maximum(height, 1) > .5) & (width / np.maximum(height, 1) < 2)
+    return trace_lattice(centres[keep] / max(scale, 1e-9), pitch)
+
+
 def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
                         original: np.ndarray, raster: np.ndarray, world: np.ndarray,
                         base_matrix: np.ndarray, primary_raster: int,
-                        spot_size_world: np.ndarray | None = None) -> dict[str, Any] | None:
-    """Recover the full grid and choose a validated global coordinate model."""
+                        spot_size_world: np.ndarray | None = None, *,
+                        allow_partial: bool = False,
+                        recovered: tuple[np.ndarray, np.ndarray, dict[str, Any]] | None = None,
+                        ) -> dict[str, Any] | None:
+    """Fit a validated model on the observed domain, including identifiable crops."""
     raster_values = np.asarray(raster, dtype=np.int32).reshape(-1)
     original_values = np.asarray(original, dtype=float)
     world_values = np.asarray(world, dtype=float)
@@ -352,27 +393,12 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     world_primary = world_values[primary]
     if len(original_primary) < 120 or not np.isfinite(original_primary).all() or not np.isfinite(world_primary).all():
         return None
-    small_pitch = max(3.0, float(pitch) * float(scale))
-    kernel = max(3, int(round(small_pitch * 2.1)) | 1)
-    gray = np.asarray(image, dtype=np.float32)
-    if gray.ndim != 2:
-        return None
-    background = cv2.boxFilter(gray, -1, (kernel, kernel))
-    binary = ((gray - background) > 5).astype(np.uint8)
-    count, _, stats, centres = cv2.connectedComponentsWithStats(binary, 8)
-    if count <= 1:
-        return None
-    stats, centres = stats[1:], centres[1:]
-    area, width, height = stats[:, 4], stats[:, 2], stats[:, 3]
-    keep = (area > small_pitch ** 2 * .10) & (area < small_pitch ** 2 * .80) & \
-        (width > small_pitch * .25) & (width < small_pitch * 1.3) & \
-        (height > small_pitch * .25) & (height < small_pitch * 1.3) & \
-        (width / np.maximum(height, 1) > .5) & (width / np.maximum(height, 1) < 2)
-    optical_points, optical_indices, topology = trace_lattice(centres[keep] / max(scale, 1e-9), pitch)
-    minimum_nodes = max(120, int(len(original_primary) * .25))
+    optical_points, optical_indices, topology = (recovered if recovered is not None else
+                                                recover_optical_lattice(image, scale, pitch))
+    minimum_nodes = 120 if allow_partial else max(120, int(len(original_primary) * .25))
     if len(optical_points) < minimum_nodes or topology.get("cycle_conflicts", 1):
         return None
-    alignment = match_outline(optical_indices, original_primary)
+    alignment = match_outline(optical_indices, original_primary, allow_partial=allow_partial)
     if alignment is None or alignment["overlap_fraction"] < .97 or not alignment["orientation_resolved"]:
         return None
     indexed = optical_indices * np.asarray(alignment["signs"], dtype=float) + np.asarray(alignment["offset"], dtype=float)
