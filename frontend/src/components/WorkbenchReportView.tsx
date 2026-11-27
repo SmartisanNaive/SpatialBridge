@@ -25,6 +25,8 @@ export function WorkbenchReportView({
   autoPitTotal: number;
 }) {
   const {t, language} = useI18n();
+  const estimatedMapping = mapping?.estimation?.enabled === true;
+  const estimatedStatus = language === 'zh' ? '估计配准' : 'Estimated registration';
   const chainP95 = mapping?.coordinate_validation?.world_chain_pre_vs_after_px?.p95_px;
   const opticalP95 = mapping?.metrics?.lattice_matching?.optical_validation?.candidates?.find(
     (item) => item.degree === mapping?.metrics?.lattice_matching?.optical_validation?.selected_degree,
@@ -43,12 +45,12 @@ export function WorkbenchReportView({
         <div>
           {!mappingSuccess && (
             <strong>
-              <TranslatedText text={t.workbench.suggestReview} />
+              <TranslatedText text={estimatedMapping ? estimatedStatus : t.workbench.suggestReview} />
             </strong>
           )}
-          <span>
+          {!estimatedMapping && <span>
             <TranslatedText text={qualityLabel(mapping?.quality, language)} />
-          </span>
+          </span>}
         </div>
       </div>
 
@@ -146,7 +148,7 @@ export function WorkbenchReportView({
               </div>
             ),
           },
-          {
+          ...(!estimatedMapping ? [{
             key: 'limitations',
             label: t.workbench.limitationsTab,
             children: (
@@ -158,7 +160,7 @@ export function WorkbenchReportView({
                 ))}
               </ul>
             ),
-          },
+          }] : []),
         ]}
       />
     </div>
