@@ -80,6 +80,20 @@ def test_completion_is_bounded_and_never_becomes_optically_detected():
         estimate_cropped_mapping(changed, result)
 
 
+def test_zero_offset_without_completion_keeps_current_grid_and_measurements():
+    report, arrays = cropped_fixture()
+    changed, result = estimate_cropped_mapping(report, arrays, row_offset_steps=0, max_completion_steps=0)
+    np.testing.assert_array_equal(result['mapped'], arrays['mapped'])
+    np.testing.assert_allclose(result['after_x'], arrays['after_x'], equal_nan=True)
+    np.testing.assert_allclose(result['after_y'], arrays['after_y'], equal_nan=True)
+    np.testing.assert_array_equal(result['value_0'], arrays['value_0'])
+    np.testing.assert_array_equal(result['spot_id'], arrays['spot_id'])
+    assert not result['geometry_estimated'].any()
+    assert result['identity_estimated'][result['mapped'].astype(bool)].all()
+    assert changed['spatial_mapping']['automatic_values_enabled']
+    assert not changed['spatial_mapping']['identity_validation']['resolved']
+
+
 def test_assumed_rows_api_preserves_original_cache_and_labels_exports(tmp_path):
     report, arrays = cropped_fixture()
     project_dir = tmp_path / 'projects' / 'cropped'

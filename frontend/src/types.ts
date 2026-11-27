@@ -74,7 +74,7 @@ export type SpatialMapping = {
   mapped_rasters?: number[];
   automatic_values_enabled?: boolean;
   estimation?: SpatialMappingEstimation;
-  identity_validation?: {resolved?: boolean; region_assignment_resolved?: boolean; row_offset_uncertainty_steps?: number; reason?: string};
+  identity_validation?: {resolved?: boolean; region_assignment_resolved?: boolean; cropped_axis?: 'original_x' | 'original_y'; row_offset_uncertainty_steps?: number; reason?: string};
   coordinate_convention?: {point_order?: string; image_array_order?: string; homogeneous?: string; pixel_origin?: string};
   coordinate_validation?: {world_chain_pre_vs_after_px?: {median_px?: number; p95_px?: number; p99_px?: number}; roundtrip_px?: Record<string, {median_px?: number; p95_px?: number; p99_px?: number; valid_count?: number}>};
   coordinate_model?: CoordinateModel | null;

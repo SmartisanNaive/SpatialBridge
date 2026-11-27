@@ -2,7 +2,8 @@ import {Collapse, Typography} from 'antd';
 import {CheckCircleFilled, SettingOutlined} from '@ant-design/icons';
 import {apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
-import type {Registration, Report, Source, SpatialMapping} from '../types';
+import type {Project, Registration, Report, Source, SpatialMapping} from '../types';
+import {RegistrationEstimateControl} from './RegistrationEstimateControl';
 import {limitationLabel, methodLabel, qualityLabel} from '../utils';
 
 export function WorkbenchReportView({
@@ -14,6 +15,7 @@ export function WorkbenchReportView({
   mapping,
   mappingSuccess,
   autoPitTotal,
+  onProjectChange,
 }: {
   projectId: string;
   report: Report;
@@ -23,6 +25,7 @@ export function WorkbenchReportView({
   mapping?: SpatialMapping;
   mappingSuccess: boolean;
   autoPitTotal: number;
+  onProjectChange: (project: Project) => void;
 }) {
   const {t, language} = useI18n();
   const estimatedMapping = mapping?.estimation?.enabled === true;
@@ -53,6 +56,8 @@ export function WorkbenchReportView({
           </span>}
         </div>
       </div>
+
+      <RegistrationEstimateControl projectId={projectId} mapping={mapping} onApplied={onProjectChange} />
 
       <div className="report-metrics wb-report-metrics">
         <div>

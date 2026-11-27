@@ -121,7 +121,7 @@ export function ToolButton({
   );
 }
 
-export function Workbench({project, onHome}: {project: Project; onHome: () => void}) {
+export function Workbench({project, onHome, onProjectChange}: {project: Project; onHome: () => void; onProjectChange: (project: Project) => void}) {
   const {t, language, toggleLanguage} = useI18n();
   const [layer, setLayer] = useState<ViewLayer>('pre');
   const [viewport, setViewport] = useState<Viewport>({});
@@ -1063,7 +1063,14 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                     />
                   </div>
                   {!automaticValuesAvailable ? (
-                    <div className="sidebar-empty-note"><TranslatedText text={identityNotice || t.workbench.ionHeatmapNeedMapping} /></div>
+                    <>
+                      <div className="sidebar-empty-note"><TranslatedText text={identityNotice || t.workbench.ionHeatmapNeedMapping} /></div>
+                      {mapping?.identity_validation?.resolved === false && mapping?.coordinate_model && (
+                        <Button size="small" block style={{marginTop: 10}} onClick={() => setActivityTab('report')}>
+                          {language === 'zh' ? '前往配准报告设置行号假设' : 'Set a row assumption in the registration report'}
+                        </Button>
+                      )}
+                    </>
                   ) : spectraAvailable === false ? (
                     <>
                       <div className="sidebar-empty-note"><TranslatedText text={t.workbench.ionHeatmapNeedFullSbd} /></div>
@@ -1253,6 +1260,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   mapping={mapping}
                   mappingSuccess={mappingSuccess}
                   autoPitTotal={autoPitTotal}
+                  onProjectChange={onProjectChange}
                 />
               )}
 

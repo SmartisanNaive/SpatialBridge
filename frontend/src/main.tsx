@@ -231,7 +231,15 @@ function RedesignedApp() {
   } else if (activeProject.status !== 'ready') {
     content = <ProcessingScreen project={activeProject} onHome={navigateHome} connectionError={connectionError || undefined} />;
   } else {
-    content = <Suspense fallback={routeLoading}><Workbench project={activeProject} onHome={navigateHome} /></Suspense>;
+    content = <Suspense fallback={routeLoading}><Workbench
+      key={`${activeProject.id}:${activeProject.report?.spatial_mapping?.calibration_version ?? ''}`}
+      project={activeProject}
+      onHome={navigateHome}
+      onProjectChange={(updated) => {
+        setActiveProject((current) => current?.id === updated.id ? updated : current);
+        setProjects((items) => items.map((item) => item.id === updated.id ? {...item, ...updated} : item));
+      }}
+    /></Suspense>;
   }
   return <AnimatePresence initial={false} mode="wait"><motion.div key={route.kind === 'home' ? 'home' : `project-${route.id}-${activeProject?.status ?? 'loading'}`} className="screen-transition" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: routeMotionDuration}}>{content}</motion.div></AnimatePresence>;
 }
