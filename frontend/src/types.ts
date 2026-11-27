@@ -206,6 +206,8 @@ export type SpotRow = {
   pit_score?: number | null;
   pit_offset_px?: number | null;
   value?: number | null;
+  original_value?: number | null;
+  manual_value?: boolean;
   field_key?: string | null;
   field_label?: string | null;
   normalizations?: Array<{key: string; label: string; value: number | null}>;

@@ -40,6 +40,10 @@ class Store:
           PRIMARY KEY(upload_id, file_id, chunk_index))""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS saved_views (
           project_id TEXT PRIMARY KEY, viewport TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS spot_intensity_overrides (
+          project_id TEXT NOT NULL, channel_key TEXT NOT NULL, spot_id INTEGER NOT NULL,
+          value REAL NOT NULL, updated_at TEXT NOT NULL,
+          PRIMARY KEY(project_id, channel_key, spot_id))""")
         # A process restart cannot resume the in-memory worker. Mark those
         # records explicitly so the UI can offer a retry instead of polling
         # forever.
@@ -294,6 +298,29 @@ class Store:
             self.db.execute("DELETE FROM uploads WHERE id=?", (upload_id,))
             self.db.commit()
         return True
+
+    def intensity_overrides(self, project_id: str, channel_key: str) -> dict[int, float]:
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT spot_id, value FROM spot_intensity_overrides WHERE project_id=? AND channel_key=?",
+                (project_id, channel_key),
+            ).fetchall()
+        return {int(row["spot_id"]): float(row["value"]) for row in rows}
+
+    def set_intensity_override(self, project_id: str, channel_key: str, spot_id: int,
+                               value: float | None) -> None:
+        with self._lock:
+            if value is None:
+                self.db.execute(
+                    "DELETE FROM spot_intensity_overrides WHERE project_id=? AND channel_key=? AND spot_id=?",
+                    (project_id, channel_key, spot_id),
+                )
+            else:
+                self.db.execute("""INSERT INTO spot_intensity_overrides VALUES (?, ?, ?, ?, ?)
+                  ON CONFLICT(project_id, channel_key, spot_id) DO UPDATE SET
+                  value=excluded.value, updated_at=excluded.updated_at""",
+                  (project_id, channel_key, spot_id, value, datetime.now(timezone.utc).isoformat()))
+            self.db.commit()
 
     def save_view(self, project_id: str, viewport: dict[str, Any]) -> None:
         with self._lock:

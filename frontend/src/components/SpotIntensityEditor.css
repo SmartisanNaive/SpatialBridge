@@ -1,0 +1,30 @@
+.spot-hero .spot-intensity-value {
+  appearance: none;
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.spot-hero .spot-intensity-value:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.spot-hero .spot-intensity-value:disabled {
+  cursor: default;
+}
+
+.spot-hero .spot-intensity-input {
+  min-width: 0;
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.3;
+}

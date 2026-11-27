@@ -76,10 +76,12 @@ import {CanvasViewer} from './CanvasViewer';
 import {SpectraPanel} from './SpectraPanel';
 import {SpectrumDock, type IonTargetSpec} from './SpectrumDock';
 import {SpotSpectrum} from './SpotSpectrum';
+import {SpotIntensityEditor} from './SpotIntensityEditor';
 import {WorkbenchReportView} from './WorkbenchReportView';
 import ScrubField from './ScrubField';
 import {
   buildIonHeatmapColors,
+  buildIntensityHeatmapColors,
   COLORMAP_IDS,
   colormapGradientCss,
   formatIntensity,
@@ -90,6 +92,9 @@ import {
 } from '../ionHeatmap';
 import {formatMz, rangeToIonTarget} from '../spectrumUtils';
 import {upwardRowOffsetSign} from '../registrationAdjustment';
+
+type FieldIntensities = {spot_ids: number[]; rasters: number[]; intensities: number[]; has_overrides: boolean};
+type SavedIntensity = {spot_id: number; value: number | null; original_value: number | null; manual_value: boolean};
 
 const EMPTY_HEATMAP_COLORS: HeatmapColors = new Map();
 const DEFAULT_SIDEBAR_WIDTH = 296;
@@ -157,6 +162,11 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
   const [spectraMeta, setSpectraMeta] = useState<{mzMin?: number; mzMax?: number; mzCount?: number}>({});
   const [spectraVersion, setSpectraVersion] = useState(0);
   const [ionData, setIonData] = useState<IonExtractionResult | null>(null);
+  const ionDataRef = useRef(ionData);
+  ionDataRef.current = ionData;
+  const [fieldData, setFieldData] = useState<FieldIntensities | null>(null);
+  const fieldRequestRef = useRef(0);
+  const [intensityVersion, setIntensityVersion] = useState(0);
   const [ionConfig, setIonConfig] = useState<IonHeatmapConfig>({
     channelIndex: 0,
     colormap: 'viridis',
@@ -203,6 +213,18 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
     : '';
   const valueFields = mapping?.value_fields?.length ? mapping.value_fields : (report?.maldi_data?.value_fields ?? []);
   const selectedFieldKey = valueFields[0]?.key ?? '';
+  const loadFieldIntensities = useCallback(async () => {
+    const token = ++fieldRequestRef.current;
+    const data = await apiFetch<FieldIntensities>(`/projects/${encodeURIComponent(project.id)}/spots/intensities?field=${encodeURIComponent(selectedFieldKey)}`);
+    if (token === fieldRequestRef.current) setFieldData(data);
+  }, [project.id, selectedFieldKey]);
+
+  useEffect(() => {
+    setFieldData(null);
+    if (!automaticValuesAvailable || !selectedFieldKey) return;
+    void loadFieldIntensities().catch(() => {});
+    return () => { fieldRequestRef.current += 1; };
+  }, [automaticValuesAvailable, selectedFieldKey, loadFieldIntensities]);
 
   const zenActive = !sidebarOpen && !bottomOpen && !inspectorOpen;
 
@@ -404,9 +426,53 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
     () => (ionData ? buildIonHeatmapColors(ionData, ionConfig, allMappedRasters ? undefined : mapping?.primary_raster ?? 0) : null),
     [ionData, ionConfig, allMappedRasters, mapping?.primary_raster],
   );
-  const canvasShowHeatmap = Boolean(showIonHeatmap && ionBuilt && automaticValuesAvailable);
-  const canvasHeatmapColors = ionBuilt ? ionBuilt.colors : EMPTY_HEATMAP_COLORS;
+  const fieldBuilt = useMemo(
+    () => fieldData?.has_overrides ? buildIntensityHeatmapColors(fieldData, ionConfig, allMappedRasters ? undefined : mapping?.primary_raster ?? 0) : null,
+    [fieldData, ionConfig, allMappedRasters, mapping?.primary_raster],
+  );
+  const editingIon = Boolean(showIonHeatmap && ionBuilt && automaticValuesAvailable);
+  const canvasShowHeatmap = automaticValuesAvailable && (editingIon || Boolean(fieldBuilt));
+  const canvasHeatmapColors = (editingIon ? ionBuilt?.colors : fieldBuilt?.colors) ?? EMPTY_HEATMAP_COLORS;
   const activeIonChannel = ionData ? (ionData.channels[ionConfig.channelIndex] ?? ionData.channels[0]) : undefined;
+
+  const saveSpotIntensity = async (value: number | null) => {
+    if (!selectedSpot) return;
+    const spotId = selectedSpot.spot_id;
+    const source = ionData;
+    const ion = editingIon && activeIonChannel ? activeIonChannel : null;
+    const result = await apiFetch<SavedIntensity>(`/projects/${encodeURIComponent(project.id)}/spots/${spotId}/intensity`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(ion && source ? {
+        value, ion: {mz: ion.mz, tolerance: ion.tolerance, unit: ion.unit},
+        aggregation: source.aggregation, normalization: source.normalization, region: source.region ?? null,
+      } : {value, field: selectedFieldKey}),
+    });
+    if (ion && source) {
+      setIntensityVersion((version) => version + 1);
+      // Update the current extraction immediately; the server applies the same
+      // override to subsequent extractions and exports.
+      if (ionDataRef.current === source) {
+        setIonData({...source, channels: source.channels.map((channel) => {
+          if (channel.mz !== ion.mz || channel.tolerance !== ion.tolerance || channel.unit !== ion.unit) return channel;
+          const originals = {...channel.manual_originals};
+          if (result.manual_value && result.original_value != null) originals[spotId] = result.original_value;
+          else delete originals[spotId];
+          return {
+            ...channel,
+            manual_originals: originals,
+            intensities: channel.intensities.map((original, index) => source.spot_ids[index] === spotId ? result.value ?? 0 : original),
+          };
+        })});
+      }
+    } else {
+      setSelectedSpot((current) => current?.spot_id === spotId ? {
+        ...current, ...result,
+        normalizations: current.normalizations?.map((field) => field.key === selectedFieldKey ? {...field, value: result.value} : field),
+      } : current);
+      await loadFieldIntensities();
+    }
+  };
 
   const handleApplyIonHeatmap = (data: IonExtractionResult, channelIndex: number) => {
     if (!automaticValuesAvailable) return;
@@ -1546,6 +1612,7 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
                           key={project.id}
                           projectId={project.id}
                           initialIons={ionData}
+                          intensityVersion={intensityVersion}
                           activeChannelIndex={ionConfig.channelIndex}
                           canOverlay={automaticValuesAvailable}
                           onApplyIonHeatmap={handleApplyIonHeatmap}
@@ -1606,7 +1673,12 @@ export function Workbench({project, onHome, onProjectChange}: {project: Project;
                 <motion.div className="spot-inspector" initial={{opacity: 0, x: 8}} animate={{opacity: 1, x: 0}} transition={{duration: reducedMotion ? 0 : .18}}>
                   <div className="spot-hero">
                     <span className="spot-id">SPOT #{selectedSpot.spot_id}</span>
-                    <strong>{spotNumber(selectedSpot.value, 3)}</strong>
+                    <SpotIntensityEditor
+                      key={`${selectedSpot.spot_id}:${editingIon ? JSON.stringify([activeIonChannel?.mz, activeIonChannel?.tolerance, activeIonChannel?.unit, ionData?.aggregation, ionData?.normalization, ionData?.region]) : selectedFieldKey}`}
+                      value={editingIon ? ionBuilt?.values.get(selectedSpot.spot_id) : selectedSpot.value}
+                      disabled={!automaticValuesAvailable || (editingIon ? !ionBuilt?.values.has(selectedSpot.spot_id) : !selectedFieldKey)}
+                      onSave={saveSpotIntensity}
+                    />
                   </div>
                   <SpotSpectrum
                     key={`${project.id}:${selectedSpot.spot_id}`}

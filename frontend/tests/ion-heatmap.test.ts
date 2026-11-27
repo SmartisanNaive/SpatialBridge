@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildIonHeatmapColors,
+  buildIntensityHeatmapColors,
   colormapGradientCss,
   computePercentile,
   formatIntensity,
@@ -83,6 +84,21 @@ test('buildIonHeatmapColors hideZeros omits zero-intensity spots from colors whi
   assert.equal(hidden.colors.has(10), false);
   assert.equal(hidden.values.get(10), 0);
   assert.equal(hidden.colors.size, 4);
+});
+
+test('manual field intensities update point colors and restore exactly', () => {
+  const data = {spot_ids: [10, 11, 12], rasters: [0, 0, 0], intensities: [10, 50, 100]};
+  const config = {colormap: 'grayscale' as const, scaleMode: 'linear' as const, hideZeros: false};
+  const original = buildIntensityHeatmapColors(data, config, 0);
+  const edited = buildIntensityHeatmapColors({...data, intensities: [80, 50, 100]}, config, 0);
+  assert.equal(edited.values.get(10), 80);
+  assert.notEqual(edited.colors.get(10), original.colors.get(10));
+  assert.equal(edited.colors.get(11), original.colors.get(11));
+  const zero = buildIntensityHeatmapColors({...data, intensities: [0, 50, 100]}, {...config, hideZeros: true}, 0);
+  assert.equal(zero.values.get(10), 0);
+  assert.equal(zero.colors.has(10), false);
+  assert.deepEqual(buildIntensityHeatmapColors(data, config, 0), original);
+  assert.deepEqual(data.intensities, [10, 50, 100]);
 });
 
 test('buildIonHeatmapColors handles all-zero channels and channel switching safely', () => {
