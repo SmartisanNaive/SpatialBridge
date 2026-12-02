@@ -58,7 +58,7 @@ bun run --cwd frontend desktop:pack --win --x64
 
 ## GitHub Actions 与发布
 
-[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、main 更新和手动触发时执行构建，安装包作为 Actions artifacts 保存 14 天；只有推送 `v*` 标签才会上传 GitHub Releases。macOS arm64 与 Windows x64 分别在原生 runner 上构建。任一平台测试或构建失败，都不会进入发布任务。
+[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、版本标签推送和手动触发时执行构建；main 更新仍运行常规测试与容器 CI，避免合入 main 后推送标签导致重复打包，安装包作为 Actions artifacts 保存 14 天；只有推送 `v*` 标签才会上传 GitHub Releases。macOS arm64 与 Windows x64 分别在原生 runner 上构建。任一平台测试或构建失败，都不会进入发布任务。
 
 首次及后续发版步骤：
 
