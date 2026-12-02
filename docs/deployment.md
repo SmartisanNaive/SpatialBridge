@@ -1,30 +1,22 @@
-# SpatialBridge 部署与运维全指南
+# SpatialBridge 部署与运维
 
 [← 返回文档索引](README.md) | [返回 README](../README.md)
 
-SpatialBridge 默认以一个应用进程在 8000 端口提供前端和 API：
+SpatialBridge 默认在单个进程、8000 端口同时提供前端与 API：
 
-- **本地运行**：先构建前端，再启动带 `--frontend-dir frontend/dist` 的应用服务。
-- **容器部署**：Docker Compose 或 Apple Container 将前后端一体化打包。
-- **本地开发**：同样使用 8000 入口；前端改动后重新构建并刷新页面，后端改动后重启应用服务。
+- **本地运行**：构建前端后启动带 `--frontend-dir frontend/dist` 的后端服务。
+- **容器部署**：Docker Compose 或 Apple Container 运行前后端一体化镜像。
+- **本地开发**：同样访问 8000 端口；改完前端重新构建并刷新，改完后端重启服务。
 
-FastAPI 在同一 HTTP 端口提供前端生产静态页面、`/api` REST 接口、动态图像瓦片、验证叠加图和 CSV 下载，浏览器使用同源地址，不依赖客户端电脑的本地后端。
+FastAPI 在同一端口提供静态页面、`/api` 接口、动态图像瓦片、验证叠加图与 CSV 下载。
 
----
+## 1. 运行模式与结构
 
-## 1. 系统模式与使用边界
-
-- **共享单机服务模式**：适合实验室或课题组少量成员共同访问。项目不内置账号体系、RBAC 角色权限、用户数据隔离或多人协同编辑互斥锁。人工标注属于项目级数据；当前视野与观察设置通过浏览器标签页会话自动延续。
-- **通信安全**：应用提供标准 HTTP 服务，不内置 TLS。生产环境暴露于公网时**必须**置于 Nginx / Caddy 等反向代理之后启用 HTTPS。
-- **分片上传与断点续传**：
-  - 文件按 **16 MiB** 分片上传，单片传输前自动计算 SHA-256 并由服务端校验；
-  - 浏览器端自适应决策：充分压缩的 PNG 原样发送，可压缩数据启用无损 gzip 传输；
-  - 支持重复分片幂等、暂停续传、页面刷新后重新选择原文件直接跳过已完成分片；
-  - 服务端合并在后台异步执行，即使中途重启服务，已上传分片依旧保留。
-- **单图像任务队列**：为防止多张 6.3 亿像素超大显微图并发处理导致服务器瞬时内存崩溃（OOM），后端设计为严格的单任务处理队列（`max_workers=1`），任务按提交顺序串行处理。
-- **数据持久化隔离**：数据库、上传分片、计算报告和瓦片金字塔写入挂载的数据目录（容器内为 `/data`，本地开发默认为 `./workspace-data`），容器销毁不会丢失数据。
-
----
+- **共享单机模式**：面向实验室或课题组内访问，不设账号、权限隔离或协同编辑锁；人工标注保存在项目级数据中，视野与图层状态在浏览器标签页会话内延续。
+- **通信加密**：内置服务为 HTTP；需要公网或域名访问时放在 Nginx / Caddy 等反向代理后面配置 HTTPS。
+- **分片上传与续传**：按 **16 MiB** 分片上传并校验 SHA-256（浏览器端对未充分压缩的数据启用 gzip）；支持幂等重试、暂停恢复及后台合并，服务重启后已上传分片仍保留。
+- **单队列处理**：后端通过 `max_workers=1` 串行处理大图任务，控制多项目并发时的内存峰值。
+- **数据目录**：数据库、上传分片、报告与瓦片缓存均写入挂载或指定的数据目录（容器内 `/data`，本地默认 `./workspace-data`）。
 
 ## 2. 本地原生运行
 
@@ -50,69 +42,58 @@ FastAPI 在同一 HTTP 端口提供前端生产静态页面、`/api` REST 接口
 ### 2.2 安装依赖
 
 ```bash
-# 1. 安装后端依赖（包含大图瓦片加速与开发测试工具）
-uv sync --extra tiles --extra dev
-
-# 2. 安装前端依赖
+uv sync --locked --extra tiles --extra dev
 bun install --cwd frontend --frozen-lockfile
 ```
 
 > [!NOTE]
-> `uv` 虚拟环境记录绝对路径。若移动或重命名了项目目录，请删除 `.venv` 后重新执行 `uv sync`；前端 `node_modules` 同理。
+> `uv` 创建的 `.venv` 记录了绝对路径；移动或重命名项目目录后，删除 `.venv` 并重新运行 `uv sync`（前端同理重新 `bun install`）。
 
 ### 2.3 启动一体化服务
 
 ```bash
 bun run --cwd frontend build
-.venv/bin/spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
+uv run spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
 ```
 
-打开 `http://127.0.0.1:8000`。同一进程提供生产静态页面、API、光谱、图像瓦片与下载。`serve` 默认读取项目根目录下的 `frontend/dist`，也可通过 `--frontend-dir` 指定其他构建目录；首次启动前必须完成前端构建。`serve --help` 可核对 `--data-dir`、`--frontend-dir`、`--host`、`--port` 参数；需要局域网访问时加 `--host 0.0.0.0`。
+访问 `http://127.0.0.1:8000`（局域网访问可加 `--host 0.0.0.0`），`serve --help` 可查看全部参数。
 
 ### 2.4 开发时更新代码
 
-保持一体化服务运行，在另一个终端从项目根目录重新构建前端：
+修改前端后，在项目根目录重新构建并刷新 `http://127.0.0.1:8000`（无需重启 Python 服务）：
 
 ```bash
 bun run --cwd frontend build
 ```
 
-构建结束后刷新 `http://127.0.0.1:8000`，应用会读取更新后的静态文件，无需为前端改动重启 Python 服务。此方式需要手动构建和刷新，不提供 Vite 热更新。
-
-修改后端 Python 代码后，在运行服务的终端按 `Ctrl+C`，再执行原启动命令：
+修改后端 Python 代码后，按 `Ctrl+C` 重启服务：
 
 ```bash
-.venv/bin/spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
+uv run spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
 ```
 
-容器部署更新时，发布镜像用户拉取新镜像并重建容器；仅本地源码构建用户需要重新编译镜像，见[服务升级与版本回退](#61-服务升级与版本回退)。
+容器部署更新流程见[服务升级与版本回退](#61-服务升级与版本回退)。
 
 ### 2.5 离线批处理 CLI
 
-若无需 Web 交互界面，可直接在命令行对包含显微图和 SBD 的来源目录执行自动化配准并导出报告：
+直接在命令行对包含显微图和 SBD 的目录运行配准并导出报告：
 
 ```bash
 uv run spatialbridge register --source-dir ./参考数据 --output-dir ./workspace-data/manual-check
 ```
 
----
-
 ## 3. 容器部署指南
 
-SpatialBridge 提供基于 [Dockerfile.api](../Dockerfile.api) 的前后端一体化镜像。Compose 项目名和容器名均为 `spatialbridge`；默认拉取 GitHub Actions 发布的 `ghcr.io/smartisannaive/spatialbridge:latest`，无需在服务器安装 Bun 或编译源码。本地源码构建使用 `spatialbridge:local`。镜像名称使用小写；产品名称仍为 SpatialBridge。
-
-[CI 工作流](../.github/workflows/ci.yml) 在 `main` 更新后先运行前后端测试，再构建 Linux amd64/arm64 镜像并发布到 GHCR；拉取请求只构建 amd64 镜像验证，不发布。也可在 GitHub Actions 的 CI 页面选择 `main` 手动运行。发布使用仓库自带的 `GITHUB_TOKEN`，无需额外配置 Docker Hub 密钥。
-
-镜像已公开发布，可匿名拉取，无需执行 `docker login`。Docker 会按宿主机架构选择 amd64 或 arm64。镜像包含前端编译产物、Python 后端、libvips、OpenCV 运行依赖和 Tesseract；使用发布镜像的服务器无需安装第 2 节的 Python、uv、Bun 或系统计算依赖。
+[Dockerfile.api](../Dockerfile.api) 将前后端及 libvips、OpenCV、Tesseract 一体化打包，Compose 项目名和容器名均为 `spatialbridge`。[CI 工作流](../.github/workflows/ci.yml) 在 `main` 更新并通过测试后自动发布 Linux amd64/arm64 镜像到 GHCR（支持匿名拉取，PR 仅构建 amd64 验证）。
 
 | 名称 | 用途 |
 | --- | --- |
-| `ghcr.io/smartisannaive/spatialbridge:latest` | 最近一次成功发布的默认版本；构建失败不会更新此标签 |
-| `ghcr.io/smartisannaive/spatialbridge:sha-<完整提交 SHA>` | 指定源码提交的发布标签，用于固定版本和回退；只有发布成功的提交才有此标签 |
-| `spatialbridge:local` | 本机源码构建使用的镜像名称，不由 GHCR 发布 |
+| `ghcr.io/smartisannaive/spatialbridge:latest` | 最近一次成功发布的默认版本 |
+| `ghcr.io/smartisannaive/spatialbridge:sha-<完整提交 SHA>` | 对应提交的固定版本，用于锁版本和回退 |
+| `spatialbridge:local` | 本机源码构建镜像名 |
 | `spatialbridge` | Compose 项目名、服务名及容器名 |
 
-[GitHub Actions](https://github.com/SmartisanNaive/SpatialBridge/actions/workflows/ci.yml) 只负责测试、构建和发布，**不会连接服务器更新容器**。更新服务器需要执行拉取与启动命令，见[服务升级与版本回退](#61-服务升级与版本回退)。同一 Docker 主机上，当前固定容器名适用于一个实例。
+GitHub Actions 发布新镜像后，服务器侧通过拉取并重建容器完成更新，见[服务升级与版本回退](#61-服务升级与版本回退)。
 
 ### 3.1 方案一：Linux 服务器生产部署（Docker Compose）
 
@@ -181,26 +162,24 @@ sudo docker compose start                          # 启动已存在的容器
 sudo docker compose down                           # 移除服务容器和网络，保留宿主机数据目录
 ```
 
-| 现象 | 检查方法 |
+| 现象 | 排查点 |
 | --- | --- |
-| 拉取报 `manifest unknown` | 确认目标提交的 `Container image` 任务成功，且 SHA 标签是完整 40 位提交号；源码提交和发布完成有时间差 |
-| GHCR 拉取超时或拒绝访问 | 检查服务器到 `ghcr.io` 的网络及 Docker 守护进程代理配置；当前发布包支持匿名拉取 |
-| `/data` 写入报 `Permission denied` | 确认实际绑定目录与 `.env` 一致，并允许 UID/GID `10001:10001` 读写；不要只修改容器内目录 |
-| 提示端口已被占用 | 修改 `.env` 的 `SPATIALBRIDGE_PORT`，然后重新执行 `up -d --no-build` |
-| 容器正常但远端浏览器无法访问 | 检查绑定地址、宿主机防火墙或云安全组；`127.0.0.1` 仅允许本机访问 |
-| 容器退出或一直不健康 | 查看 `ps`、日志和健康接口；核对数据目录权限、磁盘剩余空间和可用内存 |
+| 拉取报 `manifest unknown` | 确认对应提交的 `Container image` 已发布，且 SHA 为完整 40 位哈希 |
+| GHCR 拉取超时或失败 | 检查服务器到 `ghcr.io` 的网络及 Docker 代理配置 |
+| `/data` 写入报 `Permission denied` | 确认绑定目录允许 UID/GID `10001:10001` 读写 |
+| 端口被占用 | 修改 `.env` 的 `SPATIALBRIDGE_PORT` 后重新执行 `up -d --no-build` |
+| 远端无法访问 | 检查 `SPATIALBRIDGE_BIND_ADDRESS`、宿主机防火墙及安全组（`127.0.0.1` 仅本机可访问） |
+| 容器退出或不健康 | 查看 `ps`、日志、磁盘空间与可用内存 |
 
 #### 5. 可选：从源码构建
 
-需要验证未发布的本地代码时，将 `.env` 中的 `SPATIALBRIDGE_IMAGE` 改为 `spatialbridge:local`，再运行：
+将 `.env` 中的 `SPATIALBRIDGE_IMAGE` 改为 `spatialbridge:local` 后执行：
 
 ```bash
 sudo docker compose up -d --build --pull never
 ```
 
-这样不会将本地构建结果误标为 GHCR 发布版本；更新源码后也使用此命令重新构建。切回发布镜像时，恢复 `.env` 中的 GHCR 地址，再执行 `docker compose pull` 和 `docker compose up -d --no-build`。
-
----
+切回发布镜像时恢复 `.env` 中的 GHCR 地址，再执行 `docker compose pull` 与 `docker compose up -d --no-build`。
 
 ### 3.2 方案二：macOS 容器化运行（Apple Container）
 
@@ -234,25 +213,18 @@ container start spatialbridge                # 启动已有容器
 container delete spatialbridge               # 删除容器（不会删除 spatialbridge-data 命名卷）
 ```
 
----
+## 4. 性能与容量参考
 
-## 4. 性能要求与容量规划
+基于真实显微图（单图 $73953 \times 8538 \approx 6.3$ 亿像素）与约 5.4 GiB 完整 SBD（5,809,336,884 字节）测算：
 
-根据真实显微图数据（单图 $73953 \times 8538 \approx 6.3$ 亿像素）实测评估，建议按照以下规格进行硬件配置：
-
-| 资源维度 | 最低配置（测试/小图） | 推荐生产配置（标准显微大图） | 高负载/团队多项目配置 | 关键瓶颈说明 |
+| 资源 | 测试/小图 | 标准大图 | 多项目高并发 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **CPU** | 2 vCPU | **4 ~ 8 核 (vCPU)** | 8 ~ 16 vCPU | 金字塔瓦片多线程编码（`TILE_WRITERS=8`），多核加速明显。 |
-| **内存 (RAM)** | 4 GiB | **6 GiB ~ 8 GiB** | 16 GiB | **关键瓶颈**：全幅双图解码与最高层级下采样峰值约 2.8 ~ 3.5 GB。容器需限制 `--memory 6G` 以上防 OOM。 |
-| **磁盘类型** | SATA SSD | **NVMe SSD / 高 IOPS 云盘** | 高性能 NVMe SSD | 单图金字塔切片产生数万个小 PNG 文件，高随机写入 IOPS 提升效率 3~5 倍。 |
-| **磁盘空间** | 按输入估算 | **100 GB ~ 200 GB SSD 起，按项目数量扩容** | 500 GB+ SSD | 完整 SBD + 原始 PNG + 金字塔 + 渲染缓存；合并时另需容纳分片与目标文件。 |
-| **网络上行** | 10 Mbps | **50 Mbps ~ 100 Mbps (LAN/专线)** | 1 Gbps (局域网) | 保证十万 spot 方框动态拉取与前后卷帘对比流畅无延迟。 |
+| **CPU** | 2 vCPU | 4–8 vCPU | 8–16 vCPU | 金字塔切片使用多线程编码（`TILE_WRITERS=8`） |
+| **内存 (RAM)** | 4 GiB | 6–8 GiB | 16 GiB | 全幅双图解码与下采样峰值约 2.8–3.5 GB；容器建议 `--memory 6G` 以上 |
+| **磁盘** | SATA SSD | NVMe SSD（100–200 GB 起） | NVMe SSD（500 GB+） | 需容纳完整 SBD、原始图像、数万个瓦片文件与渲染缓存，合并时分片与成品并存 |
+| **网络上行** | 10 Mbps | 50–100 Mbps | 1 Gbps | 影响大图上传与十万级点位拉取流畅度 |
 
----
-
-当前上传保留完整 SBD，不再以约 27 MB 的坐标精简包代替。已验证样本原文件为 5,809,336,884 字节（约 5.4 GiB），这部分需要计入每个上传项目的持久化容量。合并完成前，分片与组装中的完整文件可能同时占用磁盘；PNG、瓦片、渲染缓存与备份还需额外空间。上表为规划起点，实际内存、处理耗时与 I/O 性能需以部署机器和数据实测。
-
-光谱读取按需打开压缩块，不需要将整份 SBD 放入内存；多目标提取仍会分配逐点结果，不能据此把并发大请求视为零成本。API 限制单次 1–32 个目标、窗口合计 4,096 个分箱。
+光谱读取按需解压块数据；多目标提取单次上限为 1–32 个目标、合计 4,096 个分箱。
 
 ## 5. Nginx 反向代理与 SSL/TLS 终止
 
@@ -295,90 +267,60 @@ server {
 }
 ```
 
----
-
-## 6. 运维管理、备份与灾难恢复
+## 6. 升级、回退与备份
 
 ### 6.1 服务升级与版本回退
 
-更新前按[备份策略](#62-备份策略)备份数据和 `.env`，并记录当前运行版本。发布镜像带有源码提交标签，可用以下命令查看：
+升级前先按[备份策略](#62-备份策略)备份数据目录和 `.env`，可先查看当前运行的镜像源码版本：
 
 ```bash
 sudo docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' spatialbridge
 ```
 
-等待目标提交的 GitHub Actions `Container image` 任务发布成功，再在部署目录执行：
+确认新版本镜像已在 GitHub Actions 发布后，在部署目录执行：
 
 ```bash
-# 1. 更新部署配置；保留服务器已有的 .env
 git pull --ff-only origin main
-
-# 2. 按 .env 指定的 latest 或 SHA 标签拉取镜像并更新容器
 sudo docker compose config --quiet
 sudo docker compose pull
 sudo docker compose up -d --no-build
-
-# 3. 验证服务状态
 sudo docker compose ps
 sudo docker compose logs --tail=100 spatialbridge
 curl -fsS http://127.0.0.1:8000/api/health
 ```
 
-`pull` 只下载镜像，`up -d --no-build` 才会在镜像变化后重新创建容器。更新可能短暂中断服务，应在上传和图像处理任务结束后执行。`restart` 或 `start` 不会把现有容器切换到刚拉取的新镜像。更新时无需删除数据目录。
+`up -d --no-build` 才会用新镜像重建容器（`restart` / `start` 不会切换镜像），数据目录会保留。
 
-固定版本或回退时，编辑 `.env`，将以下占位符替换为先前已成功发布的完整 40 位提交 SHA：
+回退或固定版本时，将 `.env` 中的 `SPATIALBRIDGE_IMAGE` 改为已发布的完整 40 位提交标签：
 
 ```dotenv
-SPATIALBRIDGE_IMAGE=ghcr.io/smartisannaive/spatialbridge:sha-<先前版本的完整40位提交SHA>
+SPATIALBRIDGE_IMAGE=ghcr.io/smartisannaive/spatialbridge:sha-<40位提交SHA>
 ```
 
-然后再次执行 `sudo docker compose pull` 和 `sudo docker compose up -d --no-build`，并验证健康状态。标签需确实存在于 GHCR，不能只凭源码提交推断已经发布。
-
-此操作回退应用镜像，不会回退数据库或用户数据。若版本之间存在数据格式迁移，需核对对应版本说明，必要时使用更新前备份恢复；不要用旧镜像直接假定数据兼容。本地源码构建用户将 `.env` 保持为 `spatialbridge:local`，更新源码后按[源码构建](#5-可选从源码构建)的命令重新构建。
+再执行 `sudo docker compose pull && sudo docker compose up -d --no-build`（若跨版本有数据结构变更，结合更新前备份恢复数据）。本地源码构建用户保持 `spatialbridge:local`，更新代码后按[源码构建](#5-可选从源码构建)重新编译。
 
 ### 6.2 备份策略
 
-为确保 SQLite 数据库、完整上传来源、原始分片与项目缓存状态一致，备份前建议先停止容器。另行保留部署目录中的 `.env`、Compose 配置和当前运行版本，方便恢复相同的数据路径和镜像。下面的归档示例使用默认 `/srv/spatialbridge/data`，自定义 `SPATIALBRIDGE_DATA_DIR` 时需调整归档目录，并先确认 `/srv/backups` 存在且可写。
-
-目录导入或 `spectra-source.json` 关联的外部 SBD 不会被数据目录备份自动包含，需单独备份，并在恢复后保持原路径或重新关联。容器关联路径必须是容器内可访问的路径，宿主机文件需另设只读挂载。
-
-```text
-# 可选 Compose 挂载示例，放在服务的 volumes 中
-- /srv/scils:/sources/scils:ro
-```
-
-此时在光谱面板填写 `/sources/scils/file.sbd`，不是宿主机路径。
-
-数据目录备份示例：
+为保证 SQLite 与文件状态一致，备份前先停掉容器，并一并保留 `.env` 与 `compose.yaml`。如果使用了目录导入或 `spectra-source.json` 外部 SBD，需额外备份对应源文件（容器内通过只读挂载访问，例如在 `volumes` 中添加 `- /srv/scils:/sources/scils:ro`，在光谱面板填写 `/sources/scils/file.sbd`）。
 
 ```bash
-# 1. 停止容器
 sudo docker compose stop
-
-# 2. 打包数据目录（务必添加 --numeric-owner 保留 10001 用户权限）
 BACKUP_FILE="/srv/backups/spatialbridge-$(date +%Y%m%d-%H%M%S).tar.gz"
 sudo tar --numeric-owner -czf "$BACKUP_FILE" -C /srv/spatialbridge data
-
-# 3. 恢复容器运行
 sudo docker compose start
 ```
 
-### 6.3 灾难恢复
+`--numeric-owner` 用于保留 `10001` 用户属主。
 
-在全新服务器或故障恢复时，先准备 Docker、部署仓库和备份的 `.env`，确认目标镜像与数据目录。以下示例使用默认路径，恢复到新建空目录，已有数据应先另行保留，再将备份包解压并校正权限：
+### 6.3 恢复数据
+
+在新环境准备好 Docker、仓库配置和备份的 `.env` 后：
 
 ```bash
-# 1. 停止当前服务
 sudo docker compose down
-
-# 2. 解压备份数据
 sudo tar --numeric-owner -xzf /path/to/spatialbridge-backup.tar.gz -C /srv/spatialbridge
-
-# 3. 校验并确保数据目录权限
 sudo chown -R 10001:10001 /srv/spatialbridge/data
 sudo chmod -R 770 /srv/spatialbridge/data
-
-# 4. 拉取 .env 中指定的已发布版本并启动
 sudo docker compose pull
 sudo docker compose up -d --no-build
 curl -fsS http://127.0.0.1:8000/api/health
@@ -392,7 +334,7 @@ data/
 ├── uploads/                    # 上传分片临时目录及装配后的原始文件
 │   └── <upload_id>/
 │       ├── chunks/             # 未合并时的 16 MiB 临时分片
-│       └── files/              # 合并完成后的原始 PNG 与完整 .sbd
+│       └── files/              # 合并完成后的原始图像与完整 .sbd
 └── projects/                   # 项目计算产物与图像缓存
     └── <project_id>/
         ├── report.json         # 综合配准与晶格报告
@@ -402,49 +344,40 @@ data/
         ├── rendered-tiles-v3/  # 动态渲染的卷帘对比/透视切片缓存
         └── validation/         # 叠加校验图与晶格诊断图
 ```
-数据目录内部引用使用 `data://` 和 `project://`，可随数据目录迁移。目录导入及本地关联的外部来源是例外，必须保留可访问路径或重新关联；不能仅迁移缓存便认定原始光谱可用。
-
----
+目录内使用 `data://` 和 `project://` 相对引用，可整包迁移；外部关联路径需同步保留或重新关联。
 
 ## 7. 容器验证记录与验收清单
 
 ### GitHub Actions 与 GHCR 发布验证
 
-首次发布对应提交 `ee27ef1da28196f0c70c0474b0ff0a1b4fc7aa5e`，见[成功的流水线](https://github.com/SmartisanNaive/SpatialBridge/actions/runs/44766639658)：
+首次发布对应提交 `ee27ef1da28196f0c70c0474b0ff0a1b4fc7aa5e`（[流水线记录](https://github.com/SmartisanNaive/SpatialBridge/actions/runs/44766639658)）：
 
-- 前后端测试及 `Container image` 任务均成功。
-- GHCR 镜像清单包含 Linux amd64 和 arm64，支持匿名访问。
-- 当次发布的 `latest` 与 `sha-ee27ef1da28196f0c70c0474b0ff0a1b4fc7aa5e` 指向同一个镜像清单；后续 `latest` 会随成功发布更新。
-- Bun 1.4.4 的 Linux 前端构建及本地完整 ARM64 应用镜像构建成功；完整镜像中已确认前端存在，`cv2`、`h5py`、NumPy 和 SBD 读取器可以导入。
-
-上述记录不替代目标服务器上的完整业务验收，真实文件上传、持久化、光谱读取与浏览器交互仍按本节清单核对。
+- 前后端测试及 `Container image` 任务通过，镜像包含 Linux amd64 / arm64 且支持匿名拉取。
+- `latest` 与 `sha-ee27ef1da28196f0c70c0474b0ff0a1b4fc7aa5e` 指向同一清单；ARM64 镜像内已验证前端资源存在，且 `cv2`、`h5py`、NumPy 与 SBD 读取器可正常导入。
 
 ### 本地容器验证记录（已通过）
 
 - **2026-11-14 (macOS Apple Container 1.6.1)**：
-  - 前端 TypeScript 编译与 Vite 生产打包验证；
-  - 当时的宿主机后端与前端逻辑测试通过（不代表当前套件数量）；
-  - 真实双 PNG（$73953 \times 8538$，合计 482 MB）分片上传、gzip 传输、SHA-256 篡改拒绝与重复片幂等；
-  - 上传首片后停止并重建容器，断点续传恢复成功；
-  - 瓦片金字塔切片、浏览器卷帘交互与 CSV 导出通过。
-- **2026-11-17 (macOS Apple Container 1.6.1 全流程 6 阶段自动化测试)**：
-  - 自动化脚本覆盖系统环境（UID 10001、Python 3.12.16、Tesseract 5.3.0、`pyvips`/`cv2`/`h5py` 协同导入）；
-  - HTTP 静态路由与 SPA 兜底（`/workbench` 返回 index.html，未知 `/api` 严格返回 404）；
-  - 端到端双图配准计算（8 点方孔单应拟合 RMSE $< 10^{-12}\text{ px}$）；
-  - 容器停机销毁后基于相同命名卷重建，数据库项目与瓦片保持可用；
-  - 合成 SBD 精简包在容器内解析出 3 个 spot 及 TIC 归一化字段；该项不验证完整真实 SBD 的光谱解码。
-
-当前 SBD 读取工作的合成与可选真实样本测试见 [SBD 验证](sbd-spectra-reader.md#验证)。这些读取验证与历史容器验收范围不同；新部署应另验完整文件上传、自动光谱读取与多目标 CSV。
+  - TypeScript 编译、Vite 打包及当时的前后端单元测试通过；
+  - 真实双 PNG（$73953 \times 8538$，合计 482 MB）分片上传、gzip 传输、SHA-256 篡改拒绝与重复片幂等通过；
+  - 上传首片后重建容器，断点续传恢复成功；
+  - 瓦片金字塔、卷帘交互与 CSV 导出通过。
+- **2026-11-17 (macOS Apple Container 1.6.1 6 阶段集成测试)**：
+  - 容器环境检查（UID 10001、Python 3.12.16、Tesseract 5.3.0、`pyvips` / `cv2` / `h5py` 导入）；
+  - 静态路由与 SPA 兜底（`/workbench` 返回 index.html，未知 `/api` 返回 404）；
+  - 端到端双图配准（8 点方孔单应拟合 RMSE $< 10^{-12}\text{ px}$）；
+  - 重建容器后持久化数据库与瓦片保持可用；
+  - 合成 SBD 精简包解析出 3 个 spot 及 TIC 归一化字段（完整真实 SBD 光谱解码测试见 [SBD 验证](sbd-spectra-reader.md#验证)）。
 
 ### 生产服务器部署验收清单
 
-在部署到真实 Linux 服务器与生产网络时，请按照以下清单逐项验证：
+部署到目标 Linux 服务器时逐项核对：
 
-- [ ] **网络连通性**：从外部网络或局域网客户端访问，确认首页、API、瓦片加载与 CSV 导出无跨域或端口拦截。
-- [ ] **反向代理配置**：Nginx 配置 `client_max_body_size 24M`，验证 16 MiB 分片上传不会触发 `413 Request Entity Too Large`。
-- [ ] **大数据集上传**：上传完整真实 GB 级 SBD 与高清显微图，测试中文文件名、断点暂停、刷新重选恢复与哈希校验，确认保存的 SBD 可读取光谱。
-- [ ] **光谱与数值**：验证自动使用项目 SBD、点击网格自动读取对应点光谱、排序/分页/CSV、平均谱与多窗口提取；有已知样本时核对峰与全局分箱值。
-- [ ] **外部源关联**：若使用外部 SBD，只读挂载后验证容器路径、重启和恢复后仍可读取。
-- [ ] **单任务队列行为**：连续提交两个不同项目，确认后台按队列串行处理，无内存雪崩或 OOM 现象。
-- [ ] **容器意外中断恢复**：在上传过程中执行 `docker compose restart`，确认分片完整保留并能无缝续传；在图像切片处理中重启，确认任务标记为 `failed` 且支持一键重试。
-- [ ] **备份恢复演练**：使用 `tar --numeric-owner` 完成一次停止、打包、删除数据目录并恢复的完整灾备演练。
+- [ ] **网络连通性**：首页、API、瓦片加载与 CSV 导出访问正常。
+- [ ] **反向代理配置**：Nginx 设置 `client_max_body_size 24M`，16 MiB 分片上传无 `413` 错误。
+- [ ] **大数据集上传**：上传真实 GB 级 SBD 与显微大图，验证中文文件名、断点续传、哈希校验及光谱读取。
+- [ ] **光谱与数值**：验证自动关联项目 SBD、点击网格读取单点光谱、分页/排序/CSV、平均谱与多窗口提取。
+- [ ] **外部源关联**：只读挂载外部 SBD 后验证容器内读取与重启后保留。
+- [ ] **串行队列**：连续提交两个项目，确认按队列顺序处理且内存稳定。
+- [ ] **中断恢复**：上传中途重启容器后可继续续传；切片处理中途重启后任务标记为 `failed` 并可重试。
+- [ ] **备份恢复**：用 `tar --numeric-owner` 完成一次备份与恢复验证。
