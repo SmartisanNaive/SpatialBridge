@@ -1,0 +1,31 @@
+module.exports = {
+  appId: 'org.spatialbridge.desktop',
+  productName: 'SpatialBridge',
+  electronDist: 'node_modules/electron/dist',
+  directories: { output: 'release' },
+  files: ['out/main/**/*', 'package.json'],
+  extraResources: [
+    { from: 'dist', to: 'frontend' },
+    { from: 'backend-dist/spatialbridge-backend', to: 'backend' },
+    { from: '../LICENSE', to: 'LICENSE' },
+  ],
+  asar: true,
+  npmRebuild: false,
+  artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
+  publish: { provider: 'github', owner: 'SmartisanNaive', repo: 'SpatialBridge' },
+  mac: {
+    icon: 'build/icon.icns',
+    category: 'public.app-category.education',
+    target: ['dmg', 'zip'],
+    identity: null,
+  },
+  win: { icon: 'build/icon.ico', target: ['nsis'], verifyUpdateCodeSignature: false },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    deleteAppDataOnUninstall: false,
+    createDesktopShortcut: true,
+    shortcutName: 'SpatialBridge',
+  },
+};

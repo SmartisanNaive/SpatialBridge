@@ -106,7 +106,9 @@ DEMO_HEATMAP = Path("1112-热图") / "hotspot_726.5025-stitched.png"
 DEMO_HEATMAP_LABEL = "726.5025 m/z"
 
 
-def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path, frontend_dir: Path | None = None, *, desktop_instance: str | None = None,
+) -> FastAPI:
     data_dir = data_dir.expanduser().resolve()
     store = Store(data_dir)
     processing_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spatialbridge-worker")
@@ -1781,6 +1783,11 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             except Exception:
                 pass
         raise HTTPException(404, "Requested preview layer not found")
+
+    if desktop_instance is not None:
+        @app.get("/api/desktop/health", include_in_schema=False)
+        def desktop_health() -> dict[str, str]:
+            return {"instance": desktop_instance}
 
     if frontend_dir is not None:
         frontend_root = frontend_dir.expanduser().resolve()

@@ -52,6 +52,28 @@ SpatialBridge 将显微图中的激光采样位置与 SCiLS SBD 点位对应起�
 
 ## 快速开始
 
+### 桌面版（Windows / macOS）
+
+从 [GitHub Releases](https://github.com/SmartisanNaive/SpatialBridge/releases) 下载对应安装包；首次发布需等待维护者推送版本标签并完成 [Desktop 构建](https://github.com/SmartisanNaive/SpatialBridge/actions/workflows/desktop.yml)。安装包内置前端、Python 后端与科学计算依赖，无需安装 Python、Bun 或 Docker。
+
+| 系统 | 下载文件 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | `SpatialBridge-<版本>-win-x64.exe` | 运行安装向导 |
+| macOS Apple Silicon | `SpatialBridge-<版本>-mac-arm64.dmg` | 将应用拖入「应用程序」 |
+| macOS Intel | `SpatialBridge-<版本>-mac-x64.dmg` | 将应用拖入「应用程序」 |
+
+本项目用于科研，桌面版不使用付费代码签名证书，也未进行 Apple 公证，首次运行可能出现系统安全拦截提示：
+
+- **Windows SmartScreen**：确认安装包来自本仓库 Releases 后，点击「更多信息 → 仍要运行」。部分系统策略可能不提供此选项，需联系设备管理员。
+- **macOS「无法验证开发者」**：先将应用放入「应用程序」并尝试打开一次，再到「系统设置 → 隐私与安全性」中点击「仍要打开」，确认打开。受管理的设备可能需要管理员允许。无需关闭系统整体安全防护。
+- Release 中的 `SHA256SUMS` 可用于核对下载文件完整性；校验和不等同于开发者签名。
+
+**后续更新**：应用启动后及每隔 24 小时检查 GitHub Releases，也可从应用菜单选择「检查更新」。Windows 经确认下载后，可选择重启安装；重启前请等待分析任务完成。macOS 未签名版发现更新后打开对应 Release 页面，下载新 DMG 并替换应用。更新保留数据目录，卸载默认也不删除数据。
+
+项目、缓存和数据库保存在系统用户应用目录下的 `SpatialBridge/data`（Windows 通常为 `%APPDATA%/SpatialBridge/data`；macOS 为 `~/Library/Application Support/SpatialBridge/data`）。菜单可打开数据和日志目录。原来浏览器版的 `workspace-data` 不会自动迁入，迁移前请关闭两个应用并备份，再复制其内容至桌面数据目录；外部关联 SBD 仍需保留原路径或重新关联。桌面版默认不打包可选的 libvips 与 Tesseract，采用现有瓦片回退实现；热图标签 OCR 需另行安装 Tesseract。
+
+桌面开发、打包和版本发布步骤见[桌面版构建与更新](docs/desktop.md)。
+
 ### 环境要求
 
 直接使用发布镜像时，只需 Docker Engine 和 Docker Compose V2，见[容器部署](#容器部署推荐用于服务器)。以下依赖用于本地源码运行：
@@ -135,6 +157,7 @@ sudo docker compose up -d --no-build
 | [SBD 质谱读取](docs/sbd-spectra-reader.md) | 使用方法、质量窗口语义、独立解码器、API 与已知样本验证 |
 | [技术架构](docs/technical-architecture.md) | CV 配准、晶格模型、瓦片、上传与按需质谱读取的数据流 |
 | [配准方法与输出](docs/algorithm.md) | 坐标约定、输出文件、工作台交互与 API |
+| [桌面版构建与更新](docs/desktop.md) | Windows / macOS 安装包、更新机制、GitHub Actions 与 Release 发布 |
 | [部署与运维](docs/deployment.md) | 本地单进程运行、容器、容量规划、备份与验收 |
 | [开发规范](docs/development-guide.md) | 模块分工、测试、内存与来源文件约束 |
 | [贡献指南](CONTRIBUTING.md) | 贡献流程 |
@@ -144,7 +167,7 @@ sudo docker compose up -d --no-build
 ```text
 .
 ├── backend/spatialbridge/   FastAPI：配准、晶格、热图、质谱、瓦片、存储、CLI
-├── frontend/               React + Vite + OpenSeadragon 前端与 Bun 测试
+├── frontend/               React + Vite 前端、Electron 桌面入口与 Bun 测试
 ├── tests/                  后端 pytest
 ├── docs/                   文档与配图
 ├── Dockerfile.api          前后端一体化镜像

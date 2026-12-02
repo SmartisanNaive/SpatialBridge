@@ -3,8 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "license": "MIT",
+  "description": "Microscopy and MALDI spatial data registration for research",
+  "author": "SpatialBridge contributors",
+  "main": "out/main/main.js",
   "type": "module",
   "packageManager": "bun@1.4.4",
+  "trustedDependencies": ["electron"],
   "engines": {
     "bun": ">=1.4.4"
   },
@@ -13,7 +17,13 @@
     "build": "bun scripts/copy-osd-images.mjs && bun --bun tsc -p tsconfig.json --noEmit && bun --bun vite build",
     "preview": "bun --bun vite preview",
     "test:flow": "bun test ./tests",
-    "test": "bun run test:flow"
+    "test": "bun run test:flow",
+    "desktop:typecheck": "bun --bun tsc -p tsconfig.electron.json",
+    "desktop:test": "bun test ./electron/tests",
+    "desktop:build": "bun run build && bun run desktop:typecheck && bun --bun electron-vite build",
+    "desktop:dev": "bun run desktop:build && electron .",
+    "desktop:pack": "bun run desktop:build && electron-builder --config electron-builder.config.cjs --publish never",
+    "desktop:merge-updates": "bun scripts/merge-update-metadata.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.0",
@@ -23,6 +33,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
+    "electron-updater": "6.8.3",
     "h5wasm": "0.10.3",
     "lucide-react": "^1.80.0",
     "motion": "^12.23.12",
@@ -39,7 +50,12 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "3.1.0",
+    "playwright-core": "1.56.1",
     "typescript": "^5.6.3",
-    "vite": "^5.4.10"
+    "vite": "^5.4.10",
+    "yaml": "2.8.2"
   }
 }

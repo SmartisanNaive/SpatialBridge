@@ -52,6 +52,28 @@ When a full SBD is available, the file-path editor stays hidden. Legacy compact-
 
 ## Quick start
 
+### Desktop app (Windows / macOS)
+
+Download an installer from [GitHub Releases](https://github.com/SmartisanNaive/SpatialBridge/releases). The first release becomes available after a maintainer pushes a version tag and the [Desktop workflow](https://github.com/SmartisanNaive/SpatialBridge/actions/workflows/desktop.yml) succeeds. Installers include the frontend, Python backend and scientific libraries; Python, Bun and Docker are not required.
+
+| System | Download | Installation |
+| --- | --- | --- |
+| Windows x64 | `SpatialBridge-<version>-win-x64.exe` | Run the installer |
+| macOS Apple Silicon | `SpatialBridge-<version>-mac-arm64.dmg` | Drag the app into Applications |
+| macOS Intel | `SpatialBridge-<version>-mac-x64.dmg` | Drag the app into Applications |
+
+This research project distributes desktop packages without paid code-signing certificates or Apple notarization. Your operating system may show a security warning on first use:
+
+- **Windows SmartScreen**: after confirming that the installer came from this repository's Releases, choose **More info → Run anyway**. Managed-device policies may hide this option; contact your administrator if needed.
+- **macOS “developer cannot be verified”**: move the app into Applications and attempt to open it once. Then go to **System Settings → Privacy & Security → Open Anyway** and confirm. Managed devices may require administrator approval. There is no need to disable system-wide security protections.
+- Use the release's `SHA256SUMS` to check download integrity. Checksums do not authenticate a developer like a code signature does.
+
+**Updates**: the app checks GitHub Releases after startup and every 24 hours; you can also choose **Check for updates** from the application menu. On Windows, approve the download and choose when to restart and install. Wait for analysis to finish before restarting. Unsigned macOS builds open the new release page; download the DMG and replace the app manually. Updates retain your data, and uninstallation does not delete it by default.
+
+Projects, caches and the database live in the system user application directory under `SpatialBridge/data` (usually `%APPDATA%/SpatialBridge/data` on Windows and `~/Library/Application Support/SpatialBridge/data` on macOS). The app menu opens data and log folders. Existing browser-based `workspace-data` is not migrated automatically: close both applications, back up the data, then copy its contents into the desktop data directory. Keep or relink externally referenced SBD paths. Optional libvips and Tesseract are not bundled; tile generation uses the existing fallback, and heat-map label OCR requires a separate Tesseract installation.
+
+See [desktop builds and updates](docs/desktop.md) (Chinese) for development, packaging and release instructions.
+
 ### Requirements
 
 Published-image deployments only need Docker Engine and Docker Compose V2; see [container deployment](#container-deployment-recommended-for-servers). The following dependencies are for running from source:
@@ -135,6 +157,7 @@ See [docs/README.md](docs/README.md) for the full index. Detailed guides are in 
 | [SBD spectrum reading](docs/sbd-spectra-reader.md) | Usage, window semantics, independent decoder, API and known-sample validation |
 | [Technical architecture](docs/technical-architecture.md) | CV registration, lattice models, tiles, uploads and on-demand spectrum reading |
 | [Registration and outputs](docs/algorithm.md) | Coordinate conventions, output files, workbench interactions and API |
+| [Desktop builds and updates](docs/desktop.md) | Windows / macOS installers, updates, GitHub Actions and Releases (Chinese) |
 | [Deployment and operations](docs/deployment.md) | Local single-process serving, containers, capacity planning, backup and acceptance |
 | [Development guide](docs/development-guide.md) | Module responsibilities, testing, memory and source-file constraints |
 | [Contributing](CONTRIBUTING.md) | Contribution workflow |

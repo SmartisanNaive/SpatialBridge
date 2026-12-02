@@ -1,0 +1,167 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          python-version: "3.12"
+      - name: Check tag against frontend and backend versions
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import tomllib
+
+          tag = os.environ["RELEASE_TAG"]
+          frontend = json.loads(Path("frontend/package.json").read_text(encoding="utf-8"))["version"]
+          backend = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          if tag != f"v{frontend}" or tag != f"v{backend}":
+              raise SystemExit(
+                  f"Release tag {tag!r} must match frontend v{frontend} and backend v{backend}"
+              )
+          print(f"Validated release tag {tag}")
+          PY
+
+  build:
+    name: Desktop (${{ matrix.platform }}-${{ matrix.arch }})
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: mac
+            arch: arm64
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+          - os: windows-latest
+            platform: win
+            arch: x64
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend and desktop build dependencies
+        run: uv sync --locked --extra dev --extra desktop
+      - name: Install frontend dependencies
+        run: bun install --cwd frontend --frozen-lockfile
+      - name: Test backend
+        run: uv run pytest -q
+      - name: Test frontend
+        run: bun run --cwd frontend test
+      - name: Test desktop
+        run: bun run --cwd frontend desktop:test
+      - name: Typecheck desktop
+        run: bun run --cwd frontend desktop:typecheck
+      - name: Build frozen backend
+        run: uv run python scripts/build-desktop-backend.py
+      - name: Smoke test frozen backend
+        timeout-minutes: 5
+        run: uv run python scripts/smoke-desktop-backend.py
+      - name: Build and package desktop
+        run: bun run --cwd frontend desktop:pack --${{ matrix.platform }} --${{ matrix.arch }}
+      - name: Smoke test packaged application
+        timeout-minutes: 5
+        env:
+          DESKTOP_PLATFORM: ${{ matrix.platform }}
+          DESKTOP_ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ "$DESKTOP_PLATFORM" == "win" ]]; then
+            executable="$GITHUB_WORKSPACE/frontend/release/win-unpacked/SpatialBridge.exe"
+          elif [[ "$DESKTOP_ARCH" == "arm64" ]]; then
+            executable="$GITHUB_WORKSPACE/frontend/release/mac-arm64/SpatialBridge.app/Contents/MacOS/SpatialBridge"
+          else
+            executable="$GITHUB_WORKSPACE/frontend/release/mac/SpatialBridge.app/Contents/MacOS/SpatialBridge"
+          fi
+          node frontend/scripts/smoke-desktop.mjs "$executable"
+      - name: Upload desktop screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-${{ matrix.platform }}-${{ matrix.arch }}
+          if-no-files-found: ignore
+          path: |
+            frontend/release/desktop-smoke.png
+            frontend/release/desktop-smoke.log
+      - name: Upload desktop packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            frontend/release/*.dmg
+            frontend/release/*.zip
+            frontend/release/*.exe
+            frontend/release/*.blockmap
+            frontend/release/latest*.yml
+
+  release:
+    name: Publish desktop release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install frontend dependencies
+        run: bun install --cwd frontend --frozen-lockfile
+      - name: Download all desktop packages and updater metadata
+        uses: actions/download-artifact@v5
+        with:
+          pattern: desktop-*
+          merge-multiple: false
+          path: artifacts
+      - name: Merge updater metadata and compute SHA-256 checksums
+        run: bun run --cwd frontend desktop:merge-updates "$GITHUB_WORKSPACE/artifacts" "$GITHUB_WORKSPACE/release"
+      - name: Create release or update assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release/* \
+              --verify-tag --generate-notes --title "$RELEASE_TAG"
+          fi
