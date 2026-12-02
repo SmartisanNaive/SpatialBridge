@@ -1,33 +1,38 @@
 # 贡献指南
 
-感谢你愿意改进 SpatialBridge。提交 issue 或 pull request 前，请先阅读以下说明。详细的工程规范、分层解耦原则与架构设计请参阅 [docs/development-guide.md](docs/development-guide.md)。
+欢迎参与 SpatialBridge 开发，Issue 和 Pull Request 使用中文或英文均可。涉及较大改动时建议先提 Issue 讨论方向，代码分层、内存控制与接口约定见[开发规范](docs/development-guide.md)。
 
 ## 开发环境
 
+在项目根目录执行：
+
 ```bash
-uv sync --extra tiles --extra dev
+uv sync --locked --extra tiles --extra dev
 bun install --cwd frontend --frozen-lockfile
 bun run --cwd frontend build
-.venv/bin/spatialbridge serve --data-dir ./workspace-data --port 8000
+uv run spatialbridge serve --data-dir ./workspace-data --port 8000
 ```
 
-以上命令均从项目根目录执行。开发、日常使用和部署统一访问 `http://127.0.0.1:8000`，一个应用进程提供页面、API、瓦片和下载。`serve` 默认读取 `frontend/dist`，自定义构建目录可用 `--frontend-dir` 指定。
+涉及 Electron 桌面端时，额外带上 `--extra desktop`（`uv sync --locked --extra tiles --extra dev --extra desktop`）。
 
-修改前端后执行 `bun run --cwd frontend build`，然后刷新浏览器；修改后端 Python 代码后重启应用服务。完整流程见[部署文档](docs/deployment.md#24-开发时更新代码)。
+启动后访问 `http://127.0.0.1:8000`，由单个进程提供页面、API、瓦片和下载。`serve` 默认读取 `frontend/dist`，也可以用 `--frontend-dir` 指定目录。改完前端后重新运行 `bun run --cwd frontend build` 并刷新页面；改完后端后重启服务，完整流程见[部署文档](docs/deployment.md#24-开发时更新代码)。
 
-## 测试
+## 提交前检查
 
-提交前请确保以下命令全部通过，CI 也会运行同样的检查：
+以下检查与 GitHub Actions CI 一致，均在根目录执行：
 
 ```bash
-uv run pytest -q          # 后端测试
-
-cd frontend
-bun run test                  # 前端单元测试
-bun run build             # TypeScript 类型检查 + Vite 生产构建
+uv run pytest -q                # 后端单元测试
+bun run --cwd frontend test     # 前端单元测试
+bun run --cwd frontend build    # TypeScript 类型检查 + Vite 打包
 ```
 
-生产构建只做类型检查和 Vite 打包，不会在源码目录生成 TypeScript/Vite 编译文件。
+修改 `frontend/electron/` 或桌面打包脚本时，额外运行：
+
+```bash
+bun run --cwd frontend desktop:test
+bun run --cwd frontend desktop:typecheck
+```
 
 ## 代码结构
 
@@ -35,48 +40,52 @@ bun run build             # TypeScript 类型检查 + Vite 生产构建
 
 | 模块 | 职责 |
 | --- | --- |
-| `app.py` | FastAPI 应用、HTTP 接口、上传与后台处理队列 |
+| `app.py` | FastAPI 应用、HTTP 接口、分片上传与处理队列 |
 | `cli.py` | `spatialbridge serve` / `register` 命令行入口 |
-| `registration.py` | 来源文件识别、SBD 读取、采集前后显微图配准 |
-| `lattice.py` | 灼烧坑晶格拟合与模型选择 |
-| `heatmap.py` | 热图识别、方向判定与颜色采样 |
-| `integration.py` | SBD 坐标链与空间映射（`spatial_mapping`）、一致性诊断 |
+| `desktop.py` | Electron 桌面端启动入口与父进程退出监听 |
+| `registration.py` | 来源识别、SBD 读取、采集前后显微图配准 |
+| `lattice.py` | 灼烧坑晶格拟合与多项式模型选择 |
+| `cropped.py` / `estimation.py` | 裁剪区域拼接配准、行号假设与边界补全 |
+| `ome_tiff.py` | 多通道 OME-TIFF / LUT TIFF 校验、通道提取与转码 |
+| `heatmap.py` | 热图图片配准、方向判定与颜色采样 |
+| `integration.py` | SBD 坐标链、空间映射（`spatial_mapping`）与一致性诊断 |
+| `sbd.py` / `spectra.py` | 精简 SBD 包解包与完整 SBD 质谱按需读取 |
 | `tiles.py` | 图像瓦片金字塔 |
-| `storage.py` | SQLite 存储与数据目录管理 |
-| `models.py` | 来源与配准结果的数据类 |
+| `storage.py` | SQLite 存储与项目目录管理 |
+| `models.py` | 来源与配准结果数据类 |
 
-### 前端 `frontend/src/`
+### 前端 `frontend/`
 
-- `main.tsx`：入口和路由。
-- `components/`：首页 `ProjectHome`、处理中/失败页 `StatusScreens`、工作台 `Workbench`、画布 `CanvasViewer`。工作台和 OpenSeadragon 在打开项目时才加载。
-- `types.ts`、`api.ts`、`utils.ts`：共享类型、请求封装和坐标工具。
-- `flow.ts`、`hash.ts`、`pointerGesture.ts`、`compress.ts`：不依赖 DOM 的纯逻辑，对应测试在 `frontend/tests/`。
+- `src/main.tsx`：入口与路由，工作台和 OpenSeadragon 在打开项目时懒加载。
+- `src/components/`：`ProjectHome`（新建/导入项目）、`HistoryProjects`（历史项目）、`StatusScreens`（处理与失败状态）、`Workbench`（工作台）、`CanvasViewer`（大图瓦片与叠加层）、`SpectraPanel` / `SpectrumDock` / `SpotSpectrum`（光谱查看与离子提取）。
+- `src/types.ts`、`src/api.ts`、`src/utils.ts`：共享类型、接口请求与坐标换算。
+- `src/flow.ts`、`src/hash.ts`、`src/pointerGesture.ts`、`src/compress.ts`、`src/tiff.ts`、`src/ionHeatmap.ts`、`src/spectrumUtils.ts` 等：纯逻辑模块，测试在 `frontend/tests/`。
+- `electron/`：Electron 主进程、内置后端拉起与自动更新逻辑，测试在 `frontend/electron/tests/`。
 
-## 本地数据
+## 本地目录与测试数据
 
-以下目录被 `.gitignore` 排除，请勿提交：
+以下本地目录已列入 `.gitignore`：
 
-- `workspace-data/`：运行数据（数据库、项目缓存、日志）。
-- `参考数据/`：本机示例数据，“载入内置示例”会读取它。
-- `参考项目/`、`参考资料/`：本机第三方参考实现和资料，不参与构建。
+- `workspace-data/`：运行期数据库、项目缓存与日志。
+- `参考数据/`：本机示例数据，「载入内置示例」会读取该目录。
+- `参考项目/`、`参考资料/`：本地参考资料，不参与构建。
 
-测试不能依赖这些目录，需要的样例数据请在测试中用 `tmp_path` 生成。
+单元测试使用 `tmp_path` 动态生成合成样例，独立于本地样本目录。
 
-## 提交规范
+## 提交与 Pull Request
 
-提交信息使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/) 格式，例如：
+提交信息采用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)，常用类型包括 `feat`、`fix`、`docs`、`refactor`、`test`、`chore`：
 
 ```text
-feat: build the coordinate chain from the board image embedded in the SBD
+feat(registration): match identifiable partial SBD acquisition grids
 fix(frontend): retry dropped tile requests
-docs: describe the deployment acceptance checklist
+docs: update desktop build checklist
 ```
 
-常用类型：`feat`、`fix`、`docs`、`refactor`、`test`、`chore`。每个提交只做一件事。
+提 PR 时：
 
-## Pull Request
+1. 从 `main` 切出分支。
+2. 补充或更新对应测试，确认本地检查通过。
+3. 说明改动内容、原因与验证方式；界面改动附截图。
 
-1. 从 `main` 新建分支。
-2. 修改代码并补充测试。
-3. 确认上面的测试命令全部通过。
-4. 在 PR 描述中说明改动内容、原因和验证方式；涉及界面的改动请附截图。
+提 Bug Issue 时附上复现步骤、输入文件格式与大致尺寸、运行环境以及日志或截图即可（公开仓库注意脱敏，避免上传未公开的原始实验数据）。

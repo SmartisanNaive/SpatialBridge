@@ -22,7 +22,7 @@ body:
     id: data
     attributes:
       label: 输入数据 / Input data
-      description: 使用了哪些文件（显微 PNG 尺寸、是否有 SBD 和热图）？请勿上传未公开的实验数据。 / Which inputs were used? Do not attach unpublished data.
+      description: 使用了哪些文件（显微 PNG / OME-TIFF 尺寸、是否有 SBD 和热图）？请勿上传未公开的实验数据。 / Which inputs were used (microscopy PNG/TIFF size, SBD, heat map)? Do not attach unpublished data.
   - type: input
     id: environment
     attributes:
