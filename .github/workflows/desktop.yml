@@ -76,6 +76,8 @@ jobs:
         run: uv sync --locked --extra dev --extra desktop
       - name: Install frontend dependencies
         run: bun install --cwd frontend --frozen-lockfile
+      - name: Ensure Electron runtime is installed
+        run: bun run --cwd frontend desktop:prepare
       - name: Test backend
         run: uv run pytest -q
       - name: Test frontend

@@ -32,7 +32,7 @@ bun run --cwd frontend desktop:test
 bun run --cwd frontend desktop:dev
 ```
 
-`desktop:dev` 先构建前端和 Electron 主进程，再启动 Electron，通过仓库根目录的 `.venv` 运行 Python 后端；修改代码后重新启动。它不启用独立的 Vite 开发服务器，仍保持前后端一个本地入口。开发模式不检查更新。
+`desktop:build` 显式执行 `desktop:prepare`，通过 Node 下载并校验当前平台的 Electron 运行时，不依赖 Bun 的安装生命周期脚本是否执行。`desktop:dev` 先构建前端和 Electron 主进程，再启动 Electron，通过仓库根目录的 `.venv` 运行 Python 后端；修改代码后重新启动。它不启用独立的 Vite 开发服务器，仍保持前后端一个本地入口。开发模式不检查更新。
 
 构建内置后端并验证：
 

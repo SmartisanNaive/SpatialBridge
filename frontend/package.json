@@ -20,7 +20,8 @@
     "test": "bun run test:flow",
     "desktop:typecheck": "bun --bun tsc -p tsconfig.electron.json",
     "desktop:test": "bun test ./electron/tests",
-    "desktop:build": "bun run build && bun run desktop:typecheck && bun --bun electron-vite build",
+    "desktop:prepare": "node node_modules/electron/install.js",
+    "desktop:build": "bun run desktop:prepare && bun run build && bun run desktop:typecheck && bun --bun electron-vite build",
     "desktop:dev": "bun run desktop:build && electron .",
     "desktop:pack": "bun run desktop:build && electron-builder --config electron-builder.config.cjs --publish never",
     "desktop:merge-updates": "bun scripts/merge-update-metadata.mjs"
