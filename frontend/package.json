@@ -1,7 +1,7 @@
 {
   "name": "spatialbridge-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "Microscopy and MALDI spatial data registration for research",
   "author": "SpatialBridge contributors",

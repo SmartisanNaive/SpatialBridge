@@ -150,7 +150,7 @@ def create_app(
             assembly_pool.shutdown(wait=True, cancel_futures=True)
         store.close()
 
-    app = FastAPI(title="SpatialBridge", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="SpatialBridge", version="0.1.2", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(localhost|127\.0\.0\.1):\d+$", allow_methods=["*"], allow_headers=["*"])
 
     def schedule(coroutine: Any) -> None:

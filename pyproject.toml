@@ -1,6 +1,6 @@
 [project]
 name = "spatialbridge"
-version = "0.1.0"
+version = "0.1.2"
 description = "Local automatic registration viewer for microscopy and MALDI heat maps"
 requires-python = ">=3.11"
 readme = "README.md"
