@@ -19,7 +19,7 @@ Electron 启动后端并等待带实例标识的健康检查，再打开由该�
 
 ## 本地开发与打包
 
-使用对应目标平台和架构的机器构建：macOS arm64、macOS x64、Windows x64。Python 依赖包含本机动态库，不能把 macOS 后端放进 Windows 安装包，或只在 electron-builder 中切换架构。
+使用对应目标平台和架构的机器构建：macOS arm64、Windows x64。Python 依赖包含本机动态库，不能把 macOS 后端放进 Windows 安装包，或只在 electron-builder 中切换架构。
 
 需要 Python 3.11+、uv、Bun 1.4.4；electron-builder 打包另需 Node.js 22.12+（建议使用最新的 22 LTS），通过 Bun 脚本调用 Node 入口。从仓库根目录执行：
 
@@ -48,19 +48,17 @@ smoke 检查在临时目录中运行独立后端，验证页面、API、数据�
 ```bash
 # macOS Apple Silicon
 bun run --cwd frontend desktop:pack --mac --arm64
-# macOS Intel
-bun run --cwd frontend desktop:pack --mac --x64
 # Windows x64
 bun run --cwd frontend desktop:pack --win --x64
 ```
 
-打包后可运行 `node frontend/scripts/smoke-desktop.mjs <应用可执行文件路径>` 验证真实窗口、页面语言切换、API 与退出后端清理；截图保存在 `frontend/release/desktop-smoke.png`。该检查使用临时用户目录，不访问既有项目，Actions 会在三个系统构建后执行并保留截图。
+打包后可运行 `node frontend/scripts/smoke-desktop.mjs <应用可执行文件路径>` 验证真实窗口、页面语言切换、API 与退出后端清理；截图保存在 `frontend/release/desktop-smoke.png`。该检查使用临时用户目录，不访问既有项目，Actions 会在这两个目标构建后执行并保留截图。
 
 输出位于 `frontend/release/`，后端中间产物位于 `frontend/backend-dist/`。这些目录均不提交。`desktop:pack` 只生成文件，不直接发布。macOS 生成 DMG 和 ZIP，Windows 生成可选择安装位置的当前用户 NSIS 安装程序；文件名包含版本、系统和架构。macOS ZIP 及 `latest*.yml`、blockmap 为更新元数据与分发文件，发布时需一并保留。
 
 ## GitHub Actions 与发布
 
-[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、main 更新和手动触发时执行构建，安装包作为 Actions artifacts 保存 14 天；只有推送 `v*` 标签才会上传 GitHub Releases。macOS arm64 / Intel x64 与 Windows x64 分别在原生 runner 上构建。任一平台测试或构建失败，都不会进入发布任务。
+[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、main 更新和手动触发时执行构建，安装包作为 Actions artifacts 保存 14 天；只有推送 `v*` 标签才会上传 GitHub Releases。macOS arm64 与 Windows x64 分别在原生 runner 上构建。任一平台测试或构建失败，都不会进入发布任务。
 
 首次及后续发版步骤：
 
@@ -74,7 +72,7 @@ bun run --cwd frontend desktop:pack --win --x64
    git push origin v0.1.0
    ```
 
-4. 等待 Desktop 三个平台构建和 smoke 检查通过。发布任务汇总安装包，合并两个 macOS 架构的更新元数据，验证 SHA-512 并生成 `SHA256SUMS`，然后创建该标签的 GitHub Release；重新运行已有版本会替换其同名资产。平时请通过新版本标签发布更新。
+4. 等待 Desktop 两个目标构建和 smoke 检查通过。发布任务汇总安装包与两端更新元数据，验证 SHA-512 并生成 `SHA256SUMS`，然后创建该标签的 GitHub Release；重新运行已有版本会替换其同名资产。平时请通过新版本标签发布更新。
 
 工作流仅在发布任务授予 `contents: write`，使用仓库自动提供的 `GITHUB_TOKEN`，无需 PAT、Apple 开发者账号或付费签名证书。仓库需允许 Actions 使用写权限发布 Release。默认面向正式版本；使用如 `0.2.0` / `v0.2.0` 的递增版本。预发布渠道未单独配置。
 

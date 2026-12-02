@@ -1,6 +1,8 @@
 import gzip
 import hashlib
 import io
+import json
+from pathlib import Path
 import struct
 import time
 
@@ -214,10 +216,14 @@ def test_upload_ome_tiff_converts_compresses_and_registers(tmp_path):
         assert completed.status_code == 202
         project_id = completed.json()["id"]
 
-        for _ in range(300):
-            project = client.get(f"/api/projects/{project_id}").json()
+        deadline = time.monotonic() + 30
+        while True:
+            response = client.get(f"/api/projects/{project_id}")
+            assert response.status_code == 200, response.text
+            project = response.json()
             if project["status"] in {"ready", "failed"}:
                 break
+            assert time.monotonic() < deadline, f"Project processing timed out: {project}"
             time.sleep(0.02)
         assert project["status"] == "ready", project.get("error")
         report = project["report"]
@@ -237,7 +243,14 @@ def test_upload_ome_tiff_converts_compresses_and_registers(tmp_path):
         assert tile.headers["content-type"] == "image/png"
 
 
-def test_directory_import_supports_ome_tiff_read_only(tmp_path):
+def test_directory_import_supports_ome_tiff_read_only(tmp_path, monkeypatch):
+    # Reproduce Windows' legacy default encoding even on UTF-8 hosts.
+    original_write_text = Path.write_text
+
+    def write_text(path, data, encoding=None, errors=None, newline=None):
+        return original_write_text(path, data, encoding=encoding or "cp1252", errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
     source_dir = tmp_path / "source"
     micro = source_dir / "MALDI-显微图"
     micro.mkdir(parents=True)
@@ -254,6 +267,7 @@ def test_directory_import_supports_ome_tiff_read_only(tmp_path):
 
     project_dir = tmp_path / "project"
     report = build_project(source_dir, project_dir)
+    assert json.loads((project_dir / "report.json").read_text(encoding="utf-8")) == report
     assert report["registrations"][1]["status"] == "passed"
     assert report["sources"][0]["label"] == "pre-madle.ome.tif"
     assert Path_is_inside(report["sources"][0]["path"], project_dir)

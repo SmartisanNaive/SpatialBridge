@@ -60,7 +60,6 @@ SpatialBridge 将显微图中的激光采样位置与 SCiLS SBD 点位对应起�
 | --- | --- | --- |
 | Windows x64 | `SpatialBridge-<版本>-win-x64.exe` | 运行安装向导 |
 | macOS Apple Silicon | `SpatialBridge-<版本>-mac-arm64.dmg` | 将应用拖入「应用程序」 |
-| macOS Intel | `SpatialBridge-<版本>-mac-x64.dmg` | 将应用拖入「应用程序」 |
 
 本项目用于科研，桌面版不使用付费代码签名证书，也未进行 Apple 公证，首次运行可能出现系统安全拦截提示：
 

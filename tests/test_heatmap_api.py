@@ -54,12 +54,12 @@ def test_demo_initializes_default_heatmap_and_preserves_manual_upload(tmp_path, 
         assert len(calls) == 1
         # An earlier built-in default is replaced by the configured one.
         metadata_path = project_dir / "heatmap" / "active.json"
-        earlier = json.loads(metadata_path.read_text())
+        earlier = json.loads(metadata_path.read_text(encoding="utf-8"))
         assert earlier["origin"] == "demo_default"
-        metadata_path.write_text(json.dumps({**earlier, "filename": "hot.png", "label": "旧默认"}))
+        metadata_path.write_text(json.dumps({**earlier, "filename": "hot.png", "label": "旧默认"}), encoding="utf-8")
         assert client.get("/api/projects/demo/heatmap").json()["label"] == "726.5025 m/z"
         legacy = {key: value for key, value in earlier.items() if key != "origin"}
-        metadata_path.write_text(json.dumps({**legacy, "filename": "hot.png", "label": "hot.png"}))
+        metadata_path.write_text(json.dumps({**legacy, "filename": "hot.png", "label": "hot.png"}), encoding="utf-8")
         assert client.get("/api/projects/demo/heatmap").json()["label"] == "726.5025 m/z"
         calls.clear()
         calls.append(True)
@@ -69,9 +69,9 @@ def test_demo_initializes_default_heatmap_and_preserves_manual_upload(tmp_path, 
         assert client.get("/api/projects/demo/heatmap").json()["label"] == "自选热图"
         assert len(calls) == 2
         metadata_path = project_dir / "heatmap" / "active.json"
-        metadata = json.loads(metadata_path.read_text())
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         metadata.pop("sampling_version")
-        metadata_path.write_text(json.dumps(metadata))
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
         assert client.get("/api/projects/demo/heatmap/colors").status_code == 409
         refreshed = client.get("/api/projects/demo/heatmap").json()
         assert refreshed["label"] == "自选热图"

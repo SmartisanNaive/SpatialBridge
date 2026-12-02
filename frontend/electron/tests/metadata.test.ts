@@ -6,12 +6,12 @@ import path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { mergeArtifacts } from '../../scripts/merge-update-metadata.mjs';
 
-test('merges both mac architectures and preserves updater integrity', async () => {
+test('collects ARM Mac and x64 Windows releases and preserves updater integrity', async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), 'spatialbridge-release-'));
   try {
     const source = path.join(temporary, 'artifacts');
     const destination = path.join(temporary, 'release');
-    for (const [platform, arch, extension] of [['mac', 'arm64', 'zip'], ['mac', 'x64', 'zip'], ['win', 'x64', 'exe']]) {
+    for (const [platform, arch, extension] of [['mac', 'arm64', 'zip'], ['win', 'x64', 'exe']]) {
       const directory = path.join(source, `${platform}-${arch}`);
       await mkdir(directory, { recursive: true });
       const name = `SpatialBridge-0.1.0-${platform}-${arch}.${extension}`;
@@ -24,9 +24,9 @@ test('merges both mac architectures and preserves updater integrity', async () =
     }
     await mergeArtifacts(source, destination);
     const mac = parse(await readFile(path.join(destination, 'latest-mac.yml'), 'utf8'));
-    expect(mac.files).toHaveLength(2);
+    expect(mac.files).toHaveLength(1);
     const sums = await readFile(path.join(destination, 'SHA256SUMS'), 'utf8');
-    expect(sums.trim().split('\n')).toHaveLength(5);
+    expect(sums.trim().split('\n')).toHaveLength(4);
     await writeFile(path.join(source, 'win-x64', 'SpatialBridge-0.1.0-win-x64.exe'), 'corrupt');
     await expect(mergeArtifacts(source, destination)).rejects.toThrow('checksum mismatch');
   } finally { await rm(temporary, { recursive: true, force: true }); }

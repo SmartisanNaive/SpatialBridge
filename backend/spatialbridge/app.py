@@ -16,7 +16,7 @@ import uuid
 import zlib
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -150,7 +150,7 @@ def create_app(
             assembly_pool.shutdown(wait=True, cancel_futures=True)
         store.close()
 
-    app = FastAPI(title="SpatialBridge", version="0.1.2", lifespan=lifespan)
+    app = FastAPI(title="SpatialBridge", version="0.1.3", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(localhost|127\.0\.0\.1):\d+$", allow_methods=["*"], allow_headers=["*"])
 
     def schedule(coroutine: Any) -> None:
@@ -195,11 +195,13 @@ def create_app(
                 raise ValueError("Project path requires a project ID")
             return rooted_path(data_dir / "projects" / project_id, value[len("project://"):])
         path = Path(value).expanduser()
-        if path.is_absolute():
-            # Old reports used absolute paths for generated project caches.
+        # Reports may have been written on a different operating system.
+        # Parse their original separators and roots before rebasing caches.
+        stored_path = PureWindowsPath(value) if "\\" in value or PureWindowsPath(value).drive else PurePosixPath(value)
+        if stored_path.is_absolute() or stored_path.root:
             # Rebase only paths that include this exact project ID and a known
             # generated directory; external source paths are never guessed.
-            parts = path.parts
+            parts = stored_path.parts
             if project_id:
                 for index in range(len(parts) - 2):
                     if parts[index:index + 2] == ("projects", project_id) and parts[index + 2] in {"cache", "pyramids"}:
@@ -1006,7 +1008,7 @@ def create_app(
                         raise HeatmapRegistrationError("请选择不超过 7500 万像素的 PNG 或 TIF 热图")
                     image.verify()
                 source = cv2.imdecode(np.frombuffer(raw_contents, dtype=np.uint8), cv2.IMREAD_COLOR)
-                reference_image = cv2.imread(str(reference_path), cv2.IMREAD_COLOR)
+                reference_image = cv2.imdecode(np.frombuffer(reference_path.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
                 if source is None or reference_image is None:
                     raise HeatmapRegistrationError("无法读取热图或项目参考热图")
                 arrays = load_spot_arrays(spot_cache(project_id, project))

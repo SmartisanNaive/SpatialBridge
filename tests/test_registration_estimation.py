@@ -111,7 +111,7 @@ def test_assumed_rows_api_preserves_original_cache_and_labels_exports(tmp_path):
         mapping = response.json()['report']['spatial_mapping']
         assert mapping['estimation']['row_offset_steps'] == 3
         assert cache.read_bytes() == original_bytes
-        assert json.loads((project_dir / 'report-before-row-estimate.json').read_text()) == report
+        assert json.loads((project_dir / 'report-before-row-estimate.json').read_text(encoding='utf-8')) == report
         assert mapping['spot_cache'] != cache.name
         assert client.post('/api/projects/cropped/registration/estimate', json={}).status_code == 200
         assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': 5}).status_code == 422
@@ -160,7 +160,7 @@ def test_repeated_row_adjustments_use_original_mapping_and_can_return_to_prior_o
                 for key in ['pre_x', 'pre_y', 'mapped', 'detected', 'spot_id', 'value_0']:
                     np.testing.assert_allclose(actual[key], expected[key], equal_nan=True)
             assert cache.read_bytes() == original_bytes
-            assert json.loads((project_dir / 'report-before-row-estimate.json').read_text()) == report
+            assert json.loads((project_dir / 'report-before-row-estimate.json').read_text(encoding='utf-8')) == report
             assert client.get('/api/projects/cropped/spots/overlay?mapped=true').json()['total'] == int(expected['mapped'].sum())
         assert client.post('/api/projects/cropped/registration/estimate', json={'row_offset_steps': -5}).status_code == 422
     # Subsequent sessions can also adjust a previously estimated project.

@@ -798,5 +798,5 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
               "spatial_mapping": spatial_mapping,
               "validation_artifacts": artifacts,
               "limitations": limitations}
-    (project_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    (project_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return report

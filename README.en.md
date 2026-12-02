@@ -60,7 +60,6 @@ Download an installer from [GitHub Releases](https://github.com/SmartisanNaive/S
 | --- | --- | --- |
 | Windows x64 | `SpatialBridge-<version>-win-x64.exe` | Run the installer |
 | macOS Apple Silicon | `SpatialBridge-<version>-mac-arm64.dmg` | Drag the app into Applications |
-| macOS Intel | `SpatialBridge-<version>-mac-x64.dmg` | Drag the app into Applications |
 
 This research project distributes desktop packages without paid code-signing certificates or Apple notarization. Your operating system may show a security warning on first use:
 

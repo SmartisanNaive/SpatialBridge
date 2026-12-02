@@ -4,6 +4,7 @@ import io
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 from PIL import Image
@@ -13,6 +14,18 @@ from spatialbridge import app as spatialbridge_app
 from spatialbridge.storage import Store
 from fastapi.testclient import TestClient
 from spatialbridge.app import create_app
+
+
+def wait_for_status(client, url, statuses, timeout=15):
+    deadline = time.monotonic() + timeout
+    while True:
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        if result["status"] in statuses:
+            return result
+        assert time.monotonic() < deadline, f"Timed out waiting for {url}: {result}"
+        time.sleep(0.02)
 
 
 def test_store_reuses_one_active_project_for_a_source(tmp_path):
@@ -303,14 +316,11 @@ def test_background_upload_assembly_is_idempotent_and_cleans_chunks(tmp_path, mo
         assert repeated.json()["status"] == "assembling"
         release.set()
 
-        for _ in range(300):
-            current = client.get(f"/api/uploads/{upload['id']}").json()
-            if current["status"] == "completed":
-                break
-            time.sleep(0.01)
-        assert current["status"] == "completed"
+        current = wait_for_status(client, f"/api/uploads/{upload['id']}", {"completed", "failed"})
+        assert current["status"] == "completed", current
         project_id = current["completed_project_id"]
-        assert client.get(f"/api/projects/{project_id}").json()["status"] == "ready"
+        project = wait_for_status(client, f"/api/projects/{project_id}", {"ready", "failed"})
+        assert project["status"] == "ready", project
         repeated = client.post(path).json()
         assert repeated["id"] == project_id
         assert repeated["reused"] is True
@@ -358,7 +368,8 @@ def test_upload_resume_and_retry_after_data_directory_moves(tmp_path, monkeypatc
             response = client.put(f'/api/uploads/{upload["id"]}/files/{item["id"]}/chunks/0', content=content)
             assert response.status_code == 200
     if legacy_chunks:
-        with sqlite3.connect(original / "spatialbridge.sqlite") as db:
+        # A SQLite transaction context commits but does not close the handle.
+        with closing(sqlite3.connect(original / "spatialbridge.sqlite")) as db, db:
             for item in upload["files"]:
                 old_path = original / "uploads" / upload["id"] / "chunks" / item["id"] / "0"
                 db.execute("UPDATE upload_chunks SET path=? WHERE upload_id=? AND file_id=?",
@@ -369,12 +380,8 @@ def test_upload_resume_and_retry_after_data_directory_moves(tmp_path, monkeypatc
         assert completed.status_code == 202
         project = completed.json()
         assert project["source_dir"].startswith("data://uploads/")
-        for _ in range(300):
-            result = client.get(f'/api/projects/{project["id"]}').json()
-            if result["status"] in {"ready", "failed"}:
-                break
-            time.sleep(0.01)
-        assert result["status"] == "ready"
+        result = wait_for_status(client, f'/api/projects/{project["id"]}', {"ready", "failed"})
+        assert result["status"] == "ready", result
         assert result["report"]["sources"][0]["path"].startswith("data://uploads/")
     final = tmp_path / "final"
     moved.rename(final)
@@ -385,7 +392,12 @@ def test_upload_resume_and_retry_after_data_directory_moves(tmp_path, monkeypatc
     assert all(str(final) in path for path in observed[-1])
 
 
-@pytest.mark.parametrize("preview_reference", ["project://cache/preview.png", "/old/location/projects/demo/cache/preview.png"])
+@pytest.mark.parametrize("preview_reference", [
+    "project://cache/preview.png",
+    "/old/location/projects/demo/cache/preview.png",
+    "C:/old/location/projects/demo/cache/preview.png",
+    r"C:\old\location\projects\demo\cache\preview.png",
+])
 def test_moved_project_can_render_its_cached_preview(tmp_path, preview_reference):
     data = tmp_path / "moved"
     preview = data / "projects" / "demo" / "cache" / "preview.png"

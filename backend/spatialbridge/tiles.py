@@ -62,7 +62,7 @@ def build_tile_pyramid(source_path: Path, pyramid_dir: Path, source_sha256: str 
 
     if manifest_path.is_file():
         try:
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             manifest = None
         if isinstance(manifest, dict) and _manifest_matches(manifest, width, height, source_sha256):

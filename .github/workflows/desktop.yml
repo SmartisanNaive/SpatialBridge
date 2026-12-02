@@ -50,12 +50,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: mac
             arch: arm64
-          - os: macos-15-intel
-            platform: mac
-            arch: x64
           - os: windows-latest
             platform: win
             arch: x64
@@ -98,14 +95,11 @@ jobs:
         timeout-minutes: 5
         env:
           DESKTOP_PLATFORM: ${{ matrix.platform }}
-          DESKTOP_ARCH: ${{ matrix.arch }}
         run: |
           if [[ "$DESKTOP_PLATFORM" == "win" ]]; then
             executable="$GITHUB_WORKSPACE/frontend/release/win-unpacked/SpatialBridge.exe"
-          elif [[ "$DESKTOP_ARCH" == "arm64" ]]; then
-            executable="$GITHUB_WORKSPACE/frontend/release/mac-arm64/SpatialBridge.app/Contents/MacOS/SpatialBridge"
           else
-            executable="$GITHUB_WORKSPACE/frontend/release/mac/SpatialBridge.app/Contents/MacOS/SpatialBridge"
+            executable="$GITHUB_WORKSPACE/frontend/release/mac-arm64/SpatialBridge.app/Contents/MacOS/SpatialBridge"
           fi
           node frontend/scripts/smoke-desktop.mjs "$executable"
       - name: Upload desktop screenshot
