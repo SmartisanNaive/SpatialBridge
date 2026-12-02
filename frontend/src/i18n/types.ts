@@ -102,14 +102,14 @@ export interface Translations {
   };
   history: {
     title: string;
-    cards: string;
-    list: string;
     count: (count: number) => string;
     noPreview: string;
     spotsUnit: (count: string) => string;
     deleteRecord: string;
     deleteConfirmTitle: string;
     deleteConfirmOk: string;
+    emptyTitle: string;
+    emptyDesc: string;
   };
   processing: {
     step1Title: string;

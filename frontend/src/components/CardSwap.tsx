@@ -47,7 +47,7 @@ export default function CardSwap({items, activeId, onChange}: {
   const {t} = useI18n();
 
   return <div className="history-card-carousel" role="region" aria-roledescription={t.cardSwap.carousel} aria-label={t.cardSwap.cards}>
-    <div className="card-swap" tabIndex={0} aria-label={t.cardSwap.keyNavHint} onKeyDown={event => {
+    <div className="card-swap" data-stack-count={visible.length} tabIndex={0} aria-label={t.cardSwap.keyNavHint} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         event.preventDefault();

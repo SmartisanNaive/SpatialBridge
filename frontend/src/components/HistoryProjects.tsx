@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
-import {Button, Popconfirm, Space} from 'antd';
-import {CloseOutlined, DatabaseOutlined, PictureOutlined, ScanOutlined, ThunderboltOutlined} from '@ant-design/icons';
+import {Button, Popconfirm} from 'antd';
+import {CloseOutlined, HistoryOutlined, PictureOutlined, ScanOutlined, ThunderboltOutlined} from '@ant-design/icons';
 import {apiUrl} from '../api';
 import {formatCreatedAt, projectName, projectStatusLabel} from '../flow';
 import type {Project} from '../types';
@@ -22,7 +22,6 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
   busy: boolean;
 }) {
   const {t, language} = useI18n();
-  const [view, setView] = useState<'cards' | 'list'>('cards');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState(new Set<string>());
   const sectionRef = useRef<HTMLElement>(null);
@@ -35,7 +34,7 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
     if (!visibleProjects.length) return;
     const timer = window.setTimeout(() => preloadShredImages(sectionRef.current), 250);
     return () => window.clearTimeout(timer);
-  }, [visibleProjects.length, view, active?.id]);
+  }, [visibleProjects.length, active?.id]);
 
   const setItemRef = (id: string) => (node: HTMLElement | null) => {
     if (node) itemRefs.current.set(id, node);
@@ -58,7 +57,7 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
       setSelectedId(next ? next.id : null);
     }
   };
-  const deleteTrigger = (project: Project, variant: 'card' | 'list') => (
+  const deleteTrigger = (project: Project) => (
     <Popconfirm
       title={t.history.deleteConfirmTitle}
       okText={t.history.deleteConfirmOk}
@@ -69,7 +68,7 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
     >
       <button
         type="button"
-        className={`history-project-delete history-project-delete--${variant}`}
+        className="history-project-delete history-project-delete--card"
         disabled={busy}
         aria-label={`${t.history.deleteRecord}: ${projectName(project, language)}`}
         title={t.history.deleteRecord}
@@ -86,21 +85,25 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
       <Button size="small" type="link" disabled={busy || !project.source_dir} onClick={() => onRetry(project)}><TranslatedText text={t.common.reprocess} /></Button>
     </> : <Button size="small" disabled={busy} onClick={() => onOpen(project)}><TranslatedText text={t.common.viewProgress} /></Button>;
   return <>
-    {active && <section ref={sectionRef} className="home-lens-card" aria-label={t.history.title}>
+    <section ref={sectionRef} className="home-lens-card" aria-label={t.history.title}>
       <div className="home-lens-heading history-project-heading">
         <div><h3><TranslatedText text={t.history.title} /></h3></div>
-        <Space size={6}>
-          <Button size="small" type={view === 'cards' ? 'primary' : 'text'} aria-pressed={view === 'cards'} onClick={() => setView('cards')}><TranslatedText text={t.history.cards} /></Button>
-          <Button size="small" type={view === 'list' ? 'primary' : 'text'} aria-pressed={view === 'list'} onClick={() => setView('list')}><TranslatedText text={t.history.list} /></Button>
-          <span className="home-lens-count"><TranslatedText text={t.history.count(visibleProjects.length)} /></span>
-        </Space>
+        <span className="home-lens-count"><TranslatedText text={t.history.count(visibleProjects.length)} /></span>
       </div>
-      {view === 'cards' ? <CardSwap activeId={active.id} onChange={setSelectedId} items={visibleProjects.map(project => {
+      {!active ? (
+        <div className="home-empty" role="status">
+          <div className="home-empty-icon" aria-hidden="true">
+            <HistoryOutlined />
+          </div>
+          <strong><TranslatedText text={t.history.emptyTitle} /></strong>
+          <p><TranslatedText text={t.history.emptyDesc} /></p>
+        </div>
+      ) : <CardSwap activeId={active.id} onChange={setSelectedId} items={visibleProjects.map(project => {
         const source = project.report?.sources?.find(item => item.key === 'pre');
         const spots = project.report?.maldi_data?.spot_count;
         const name = projectName(project, language);
         return {id: project.id, label: name, content: <article ref={setItemRef(project.id)} className="history-project-card" aria-label={name}>
-          {deleteTrigger(project, 'card')}
+          {deleteTrigger(project)}
           {failedImages.has(project.id)
             ? <div className="history-project-image history-project-image-placeholder"><span><PictureOutlined /> <TranslatedText text={t.history.noPreview} /></span></div>
             : <img className="history-project-image" src={apiUrl(`/projects/${encodeURIComponent(project.id)}/thumbnail`)}
@@ -113,17 +116,8 @@ export default function HistoryProjects({projects, onOpen, onRetry, onDelete, bu
           </div>
           <div className="history-project-card-actions">{actions(project)}</div>
         </article>};
-      })} /> : <div className="project-list">
-        {visibleProjects.map(project => {
-          const name = projectName(project, language);
-          return <div ref={setItemRef(project.id)} className="project-list-item" key={project.id}>
-            <div className="project-list-icon"><DatabaseOutlined /></div>
-            <div className="project-list-main"><strong>{name}</strong><span><TranslatedText text={formatCreatedAt(project.created_at, language)} /> · <TranslatedText text={projectStatusLabel(project.status, language)} /></span></div>
-            <Space size={4}>{actions(project)}{deleteTrigger(project, 'list')}</Space>
-          </div>;
-        })}
-      </div>}
-    </section>}
+      })} />}
+    </section>
     <ShredOverlay ref={shredderRef} />
   </>;
 }

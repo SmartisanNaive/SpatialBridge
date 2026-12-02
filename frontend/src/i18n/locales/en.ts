@@ -104,14 +104,14 @@ export const en: Translations = {
   },
   history: {
     title: 'History Projects',
-    cards: 'Cards',
-    list: 'List',
     count: (count) => `${count} project${count === 1 ? '' : 's'}`,
     noPreview: 'No Preview',
     spotsUnit: (count) => `${count} spots`,
     deleteRecord: 'Delete record',
     deleteConfirmTitle: 'Delete this record?',
     deleteConfirmOk: 'Delete',
+    emptyTitle: 'No History Projects',
+    emptyDesc: 'Upload microscopy images on the left to create a project, or click "Load Demo Project" to try it out.',
   },
   processing: {
     step1Title: 'Validate Input Files',

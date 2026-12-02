@@ -1,7 +1,7 @@
 .history-card-carousel { min-width: 0; }
 .card-swap {
   position: relative;
-  height: 410px;
+  height: 392px;
   margin-top: 8px;
   perspective: 900px;
   perspective-origin: 50% 40%;
@@ -10,16 +10,34 @@
 .card-swap:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 10px; }
 .card-swap-slot {
   position: absolute;
-  top: 68px;
-  left: 5px;
-  width: calc(100% - 62px);
-  height: 326px;
+  top: 64px;
+  left: 2px;
+  width: calc(100% - 60px);
+  height: 318px;
   transform-origin: center;
   border: 1px solid #dce5e1;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 4px 12px -4px rgba(27, 55, 48, 0.12);
   overflow: hidden;
+}
+.card-swap[data-stack-count="1"] .card-swap-slot {
+  top: 24px;
+  left: 0;
+  width: 100%;
+  height: 344px;
+}
+.card-swap[data-stack-count="2"] .card-swap-slot {
+  top: 36px;
+  left: 2px;
+  width: calc(100% - 26px);
+  height: 332px;
+}
+.card-swap[data-stack-count="3"] .card-swap-slot {
+  top: 50px;
+  left: 2px;
+  width: calc(100% - 44px);
+  height: 324px;
 }
 .card-swap-content { height: 100%; }
 .card-swap-slot[role="button"] { cursor: pointer; }
@@ -64,20 +82,6 @@
   opacity: 0;
   pointer-events: none;
 }
-.history-project-delete--list {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  font-size: 11px;
-  color: #8c9c96;
-  background: transparent;
-  border: 1px solid transparent;
-}
-.history-project-delete--list:hover:not(:disabled) {
-  color: #c93b3b;
-  background: #fdf2f2;
-  border-color: #f3d2d2;
-}
 .history-project-card .history-project-image { width: 100%; height: 170px; flex: 0 0 170px; object-fit: cover; border-radius: 8px; background: #f0f3f1; user-select: none; }
 .history-project-image-placeholder { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .history-project-card-title { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
@@ -88,7 +92,8 @@
 .history-project-card-actions { display: flex; gap: 10px; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--line); }
 .history-project-heading { align-items: center; gap: 12px; flex-wrap: wrap; }
 @media (max-width: 480px) {
-  .card-swap-slot { width: calc(100% - 46px); }
+  .card-swap[data-stack-count="3"] .card-swap-slot,
+  .card-swap[data-stack-count="4"] .card-swap-slot { width: calc(100% - 46px); }
   .history-project-card { padding: 10px; }
   .history-project-card-title strong { font-size: 12px; }
 }

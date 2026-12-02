@@ -595,9 +595,11 @@ export function ProjectHome({
           <Typography.Paragraph><TranslatedText text={t.home.heroDesc} /></Typography.Paragraph>
           {currentProject && <div className="home-current"><div><span><TranslatedText text={t.home.currentProjectPrefix} /><TranslatedText text={projectStatusLabel(currentProject.status, language)} /></span><strong><TranslatedText text={projectName(currentProject, language)} /></strong></div><Button size="small" disabled={busy || uploading} onClick={() => onOpen(currentProject)}><TranslatedText text={t.home.enterCurrentProject} /></Button></div>}
         </section>
-        <div className={`home-grid${visibleProjects.length ? '' : ' is-empty'}`}>
+        <div className="home-grid">
           <Card className="home-import-card" variant="borderless">
-            <Typography.Title level={3}><TranslatedText text={t.home.newProject} /></Typography.Title>
+            <div className="home-card-heading">
+              <Typography.Title level={3}><TranslatedText text={t.home.newProject} /></Typography.Title>
+            </div>
             <Typography.Text type="secondary"><TranslatedText text={t.home.uploadDesc} /></Typography.Text>
             <Input aria-label={t.workbench.projectName} value={projectNameInput} onChange={(event) => setProjectNameInput(event.target.value)} placeholder={t.home.projectNamePlaceholder} maxLength={200} disabled={uploading || busy || !!session} />
             <div className="upload-file-pickers">

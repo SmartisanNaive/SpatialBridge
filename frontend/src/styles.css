@@ -111,14 +111,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .home-current strong { overflow: hidden; color: #2f5d4e; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .home-current .ant-btn { flex: 0 0 auto; border-radius: 6px; }
 .home-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(360px, .92fr); gap: 18px; align-items: stretch; }
-.home-grid.is-empty { grid-template-columns: minmax(0, 680px); }
 .home-import-card, .home-recent-card { min-height: 330px; border: 1px solid #e0e6e4; border-radius: 14px; box-shadow: none; }
-.home-import-card { padding: 28px; }
+.home-import-card { padding: 0; }
 .home-recent-card { padding: 24px; }
-.home-import-card h3, .home-recent-card h3 { margin: 8px 0 6px; color: #22322e; font-weight: 560; letter-spacing: -.015em; }
-.home-import-card > .ant-typography-secondary { display: block; max-width: 510px; color: #7c8985; font-size: 12px; line-height: 1.55; }
-.home-import-card .ant-input-affix-wrapper { height: 46px; margin-top: 26px; border-radius: 9px; }
-.home-import-card > .ant-input { height: 42px; margin-top: 20px; border-radius: 8px; }
+.home-import-card h3, .home-recent-card h3 { margin: 0; color: #1e2d29; font-weight: 580; letter-spacing: -.015em; }
+.home-import-card .ant-card-body > .ant-typography-secondary { display: block; max-width: 510px; color: #6c7a75; font-size: 12.5px; line-height: 1.6; }
+.home-import-card .ant-input-affix-wrapper { height: 44px; margin-top: 16px; border-radius: 9px; }
+.home-import-card .ant-card-body > .ant-input { height: 40px; margin-top: 14px; border-radius: 8px; font-size: 13px; }
 .upload-file-pickers { display: grid; gap: 8px; margin-top: 14px; }
 .upload-file-picker { padding: 9px 10px; background: #f7faf8; border: 1px solid #e2ebe7; border-radius: 8px; }
 .upload-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #52685f; font-size: 12px; font-weight: 650; }
@@ -141,13 +140,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .home-recent-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
 .home-recent-heading h3 { margin-bottom: 0; }
 .home-recent-heading > span { color: #9aa7a2; font-size: 11px; }
-.project-list { display: grid; gap: 8px; }
-.project-list-item { display: flex; min-height: 58px; align-items: center; gap: 9px; padding: 9px 8px; border: 1px solid #edf1ef; border-radius: 9px; background: #fbfcfb; }
-.project-list-icon { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; color: #5b8878; background: #eaf4ef; border-radius: 7px; }
-.project-list-main { min-width: 0; flex: 1; display: grid; gap: 4px; }
-.project-list-main strong { overflow: hidden; color: #345047; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.project-list-main span { color: #9aa7a2; font-size: 10px; }
-.project-list-item .ant-btn { flex: 0 0 auto; height: 26px; border-radius: 6px; font-size: 12px; }
 .home-empty { display: grid; min-height: 210px; align-content: center; justify-items: center; gap: 8px; color: #9aa7a2; }
 .home-empty .anticon { color: #94b7aa; font-size: 27px; }
 .home-empty span { color: #61756c; font-size: 13px; }
@@ -534,7 +526,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .home-intro p { font-size: 14px; }
   .home-grid { grid-template-columns: 1fr; }
   .home-import-card, .home-recent-card { min-height: 0; }
-  .home-import-card { padding: 22px; }
+  .home-import-card { padding: 0; }
   .home-recent-card { padding: 20px; }
   .processing-page { width: min(100% - 28px, 720px); margin: 6vh auto; }
   .processing-card { padding: 26px 22px; }

@@ -104,14 +104,14 @@ export const zh: Translations = {
   },
   history: {
     title: '历史项目',
-    cards: '卡片',
-    list: '列表',
     count: (count) => `${count} 个`,
     noPreview: '暂无预览图',
     spotsUnit: (count) => `${count} 靶点`,
     deleteRecord: '删除记录',
     deleteConfirmTitle: '确认删除该记录？',
     deleteConfirmOk: '删除',
+    emptyTitle: '暂无历史项目',
+    emptyDesc: '请在左侧上传显微图像创建新项目，或点击“加载示例项目”快速体验。',
   },
   processing: {
     step1Title: '校验输入数据文件',
