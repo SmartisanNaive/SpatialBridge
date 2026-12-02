@@ -2,7 +2,7 @@ import React, {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import ReactDOM from 'react-dom/client';
 import {ConfigProvider, Spin} from 'antd';
 import {AnimatePresence, motion} from 'motion/react';
-import {parseRoute} from './flow';
+import {parseRoute, screenTransitionKey} from './flow';
 import type {AppRoute} from './flow';
 import type {Project, DemoInfo} from './types';
 import {apiFetch, errorText} from './api';
@@ -27,6 +27,8 @@ function RedesignedApp() {
   const [homeError, setHomeError] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const requestVersion = useRef(0);
+  const activeProjectRef = useRef<Project | null>(null);
+  activeProjectRef.current = activeProject;
   const busyRef = useRef(false);
   const deletedIdsRef = useRef(new Set<string>());
   const filterVisibleProjects = (items: Project[]) => items.filter((item) => !item.deleted_at && !deletedIdsRef.current.has(item.id));
@@ -79,10 +81,13 @@ function RedesignedApp() {
       return;
     }
     const version = ++requestVersion.current;
+    const hasCurrentProject = activeProjectRef.current?.id === route.id;
     let active = true;
-    setProjectLoading(true);
+    if (!hasCurrentProject) {
+      setProjectLoading(true);
+      setActiveProject(null);
+    }
     setConnectionError('');
-    setActiveProject(null);
     apiFetch<Project>(`/projects/${encodeURIComponent(route.id)}`)
       .then((item) => {
         if (active && version === requestVersion.current) {
@@ -95,8 +100,12 @@ function RedesignedApp() {
       })
       .catch((error) => {
         if (!active || version !== requestVersion.current) return;
-        setHomeError(errorText(error));
-        navigateHome();
+        if (!hasCurrentProject) {
+          setHomeError(errorText(error));
+          navigateHome();
+        } else {
+          setConnectionError('offline');
+        }
       })
       .finally(() => { if (active && version === requestVersion.current) setProjectLoading(false); });
     return () => { active = false; };
@@ -241,7 +250,7 @@ function RedesignedApp() {
       }}
     /></Suspense>;
   }
-  return <AnimatePresence initial={false} mode="wait"><motion.div key={route.kind === 'home' ? 'home' : `project-${route.id}-${activeProject?.status ?? 'loading'}`} className="screen-transition" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: routeMotionDuration}}>{content}</motion.div></AnimatePresence>;
+  return <AnimatePresence initial={false} mode="wait"><motion.div key={screenTransitionKey(route, activeProject, projectLoading)} className="screen-transition" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: routeMotionDuration}}>{content}</motion.div></AnimatePresence>;
 }
 
 const appRoot = ReactDOM.createRoot(document.getElementById('root')!);

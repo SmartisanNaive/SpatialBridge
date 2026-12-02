@@ -127,6 +127,8 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
 
   const samplesRef = useRef<DotSample[]>([]);
   const dimsRef = useRef<{w: number; h: number; dpr: number}>({w: width, h: height, dpr: 1});
+  const loadedImageRef = useRef<{src: string; img: HTMLImageElement} | null>(null);
+  const sampleKeyRef = useRef<string>('');
   const rafRef = useRef<number>(0);
   const lastFrameRef = useRef<number>(0);
   const reduceMotionRef = useRef<boolean>(false);
@@ -349,19 +351,24 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
     setFallbackSrc(null);
 
     if (!src) {
+      loadedImageRef.current = null;
+      sampleKeyRef.current = '';
       samplesRef.current = [];
       setReady(false);
       return;
     }
 
     let cancelled = false;
-    const img = new Image();
-    if (/^https?:\/\//i.test(src)) {
+    const cached = loadedImageRef.current;
+    const reuseCached = Boolean(cached && cached.src === src && cached.img.naturalWidth > 0);
+    const img = reuseCached ? cached!.img : new Image();
+    if (!reuseCached && /^https?:\/\//i.test(src)) {
       img.crossOrigin = 'anonymous';
     }
 
     const sampleImage = () => {
       if (cancelled || !img.naturalWidth || !img.naturalHeight) return;
+      loadedImageRef.current = {src, img};
 
       const iw = img.naturalWidth;
       const ih = img.naturalHeight;
@@ -386,6 +393,27 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
       } else {
         displayW = Math.max(1, Math.round(availW));
         displayH = Math.max(1, Math.round(responsive ? Math.min(boundH, (availW * height) / Math.max(1, width)) : height));
+      }
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const nextSampleKey = [
+        src,
+        `${displayW}x${displayH}@${dpr}`,
+        cellSize,
+        dotScale,
+        shape,
+        grayscale,
+        dropoutStrength,
+        sampleAverage,
+        tintColor ?? '',
+        tintStrength,
+        backgroundColor,
+        objectFit,
+      ].join('|');
+      // Avoid clearing and re-sampling when container height shifts slightly without changing rendered dimensions.
+      if (sampleKeyRef.current === nextSampleKey && samplesRef.current.length > 0) {
+        setReady(true);
+        return;
       }
 
       const off = document.createElement('canvas');
@@ -531,15 +559,17 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
         }
       }
 
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.max(1, Math.round(displayW * dpr));
+      const targetH = Math.max(1, Math.round(displayH * dpr));
+      sampleKeyRef.current = nextSampleKey;
       samplesRef.current = samples;
       dimsRef.current = {w: displayW, h: displayH, dpr};
-      setCanvasSize({w: displayW, h: displayH});
+      setCanvasSize((prev) => (prev.w === displayW && prev.h === displayH ? prev : {w: displayW, h: displayH}));
 
       const canvas = canvasRef.current;
       if (canvas) {
-        canvas.width = Math.max(1, Math.round(displayW * dpr));
-        canvas.height = Math.max(1, Math.round(displayH * dpr));
+        if (canvas.width !== targetW) canvas.width = targetW;
+        if (canvas.height !== targetH) canvas.height = targetH;
         drawFrame(performance.now(), true);
       }
 
@@ -552,18 +582,22 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
       });
     };
 
-    img.onload = () => {
-      if ('decode' in img) {
-        img.decode().then(sampleImage, sampleImage);
-      } else {
-        sampleImage();
-      }
-    };
-    img.src = src;
+    if (reuseCached) {
+      sampleImage();
+    } else {
+      img.onload = () => {
+        if ('decode' in img) {
+          img.decode().then(sampleImage, sampleImage);
+        } else {
+          sampleImage();
+        }
+      };
+      img.src = src;
+    }
 
     return () => {
       cancelled = true;
-      img.onload = null;
+      if (!reuseCached) img.onload = null;
       stopLoop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

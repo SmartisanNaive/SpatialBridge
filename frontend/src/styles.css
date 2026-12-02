@@ -189,7 +189,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .processing-rail-step.step-pending .processing-rail-name { color: #798a84; }
 .processing-rail-step.step-running .processing-rail-name { color: var(--green, #2d6a5b); }
 .processing-rail-count { flex: 0 0 auto; font-size: 10.5px; color: #366556; font-variant-numeric: tabular-nums; font-weight: 600; background: #dfeee7; padding: 1px 5px; border-radius: 4px; }
-.processing-rail-desc { margin: 2px 0 0; font-size: 11px; color: #768881; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.processing-rail-desc { margin: 2px 0 0; min-height: calc(11px * 1.4 * 2); font-size: 11px; color: #768881; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .processing-rail-step.step-running .processing-rail-desc { color: #385b4f; }
 .processing-connection-alert { border-radius: 9px; }
 
