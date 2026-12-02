@@ -30,7 +30,16 @@ from pydantic import BaseModel, Field
 from .heatmap import SAMPLING_VERSION, HeatmapRegistrationError, crop_board_reference, match_heatmap, sample_spot_colours
 from .lattice import evaluate_coordinate_model
 from .estimation import estimate_cropped_mapping
-from .registration import build_project, find_inputs, make_browser_preview, make_quick_preview_thumbnail
+from .ome_tiff import (
+    TiffConversionError,
+    convert_tiff_bytes_to_png_bytes,
+    convert_tiff_to_png,
+    is_tiff_bytes,
+    is_tiff_path,
+    png_filename_for_tiff,
+    validate_tiff,
+)
+from .registration import build_project, file_hash, find_inputs, make_browser_preview, make_quick_preview_thumbnail
 from .storage import Store
 from .sbd import materialize_sbd_package, validate_sbd_extract
 from .spectra import SBDReader, SpectraUnavailable
@@ -47,6 +56,7 @@ class UploadFileRequest(BaseModel):
     role: str
     filename: str
     size: int
+    channel: int | None = Field(default=None, ge=0, le=255)
 
 
 class UploadCreateRequest(BaseModel):
@@ -368,6 +378,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 "id": item["id"], "role": item["role"], "filename": item["filename"],
                 "size": item["size"], "chunk_size": item["chunk_size"],
                 "total_chunks": item["total_chunks"],
+                "channel": item.get("channel"),
                 "uploaded_chunks": [int(chunk["chunk_index"]) for chunk in chunks],
                 "chunks": [{"index": int(chunk["chunk_index"]), "size": int(chunk["size"]),
                             "sha256": chunk["sha256"]} for chunk in chunks],
@@ -381,8 +392,11 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
     def validate_upload_specs(request: UploadCreateRequest) -> list[dict[str, Any]]:
         allowed_roles = {"pre", "after", "sbd", "board", "heatmap"}
         extension_rules = {
-            "pre": {".png"}, "after": {".png"}, "sbd": {".sbd", ".sbdx"},
-            "board": {".tif", ".tiff"}, "heatmap": {".png"},
+            "pre": {".png", ".tif", ".tiff"},
+            "after": {".png", ".tif", ".tiff"},
+            "sbd": {".sbd", ".sbdx"},
+            "board": {".tif", ".tiff"},
+            "heatmap": {".png", ".tif", ".tiff"},
         }
         counts: dict[str, int] = {}
         result: list[dict[str, Any]] = []
@@ -401,9 +415,11 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             counts[role] = counts.get(role, 0) + 1
             if role in {"pre", "after", "sbd"} and counts[role] > 1:
                 raise HTTPException(400, f"{role} 文件只能上传一个")
+            channel = int(spec.channel) if spec.channel is not None and role in {"pre", "after", "heatmap"} else None
             result.append({"id": uuid.uuid4().hex, "role": role, "filename": filename,
                            "size": int(spec.size), "chunk_size": 16 * 1024 * 1024,
-                           "total_chunks": math.ceil(spec.size / (16 * 1024 * 1024))})
+                           "total_chunks": math.ceil(spec.size / (16 * 1024 * 1024)),
+                           "channel": channel})
         return result
 
     @app.post("/api/uploads", status_code=201)
@@ -559,12 +575,37 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 os.replace(temporary, destination)
             finally:
                 temporary.unlink(missing_ok=True)
+            extra_meta: dict[str, Any] = {}
+            digest_hex = digest.hexdigest()
             if item["role"] in {"pre", "after", "board", "heatmap"}:
                 try:
-                    from PIL import Image
-                    with Image.open(destination) as image:
-                        image.verify()
+                    if is_tiff_path(destination):
+                        validate_tiff(destination)
+                        if item["role"] in {"pre", "after", "heatmap"}:
+                            converted = destination.with_name(png_filename_for_tiff(destination.name))
+                            info = convert_tiff_to_png(
+                                destination,
+                                converted,
+                                channel=item.get("channel"),
+                            )
+                            with Image.open(converted) as image:
+                                image.verify()
+                            destination.unlink()
+                            destination = converted
+                            total = destination.stat().st_size
+                            digest_hex = file_hash(destination)
+                            extra_meta = {
+                                "original_filename": item["filename"],
+                                "source_format": "tiff",
+                                "channel": info["channel"],
+                                "lut_source": info["lut_source"],
+                            }
+                    else:
+                        with Image.open(destination) as image:
+                            image.verify()
                 except Exception as error:
+                    if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+                        raise
                     raise HTTPException(400, f"无法读取图像文件 {item['filename']}：{error}") from error
             elif item["role"] == "sbd":
                 try:
@@ -580,7 +621,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                         destination.unlink()
                         destination = compact
                         total = destination.stat().st_size
-                        digest = hashlib.sha256(destination.read_bytes())
+                        digest_hex = file_hash(destination)
                     with h5py.File(destination, "r") as handle:
                         validate_sbd_extract(handle)
                 except Exception as error:
@@ -588,7 +629,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                         raise
                     raise HTTPException(400, f"无法读取 SBD 文件 {item['filename']}：{error}") from error
             manifest.append({"file_id": item["id"], "role": item["role"], "filename": destination.name,
-                             "path": data_reference(destination), "size": total, "sha256": digest.hexdigest()})
+                             "path": data_reference(destination), "size": total, "sha256": digest_hex, **extra_meta})
         return manifest
 
     @app.post("/api/uploads/{upload_id}/complete", status_code=202)
@@ -604,7 +645,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                     return {**project, "reused": True}
             roles = [item["role"] for item in upload["files"]]
             if roles.count("pre") != 1 or roles.count("after") != 1:
-                raise HTTPException(400, "必须上传一张采集前 PNG 和一张采集后 PNG")
+                raise HTTPException(400, "必须上传一张采集前显微图和一张采集后显微图（PNG 或 TIF）")
             if background:
                 if upload.get("status") == "assembling":
                     return upload_public(upload)
@@ -935,7 +976,8 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             return {"available": False}
 
     def prepare_heatmap(project_id: str, project: dict, contents: bytes | bytearray,
-                        filename: str, label: str, origin: str = "manual") -> dict:
+                        filename: str, label: str, origin: str = "manual",
+                        channel: int | None = None) -> dict:
         report = project.get("report") or {}
         mapping = report.get("spatial_mapping") or {}
         reference = (mapping.get("heatmap") or {}).get("path")
@@ -954,11 +996,14 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
             raise HTTPException(400, "参考图像文件不可用，请先重新导入项目来源")
         def process() -> dict:
             try:
-                with Image.open(io.BytesIO(contents)) as image:
+                raw_contents: bytes | bytearray = contents
+                if is_tiff_bytes(raw_contents) or is_tiff_path(filename):
+                    raw_contents, _ = convert_tiff_bytes_to_png_bytes(raw_contents, channel=channel)
+                with Image.open(io.BytesIO(raw_contents)) as image:
                     if image.format != "PNG" or image.width * image.height > 75_000_000:
-                        raise HeatmapRegistrationError("请选择不超过 7500 万像素的 PNG 热图")
+                        raise HeatmapRegistrationError("请选择不超过 7500 万像素的 PNG 或 TIF 热图")
                     image.verify()
-                source = cv2.imdecode(np.frombuffer(contents, dtype=np.uint8), cv2.IMREAD_COLOR)
+                source = cv2.imdecode(np.frombuffer(raw_contents, dtype=np.uint8), cv2.IMREAD_COLOR)
                 reference_image = cv2.imread(str(reference_path), cv2.IMREAD_COLOR)
                 if source is None or reference_image is None:
                     raise HeatmapRegistrationError("无法读取热图或项目参考热图")
@@ -977,7 +1022,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 primary_valid = int(np.count_nonzero((arrays["raster"] == primary) & valid))
                 if primary_total == 0 or primary_valid < max(10, primary_total * .3):
                     raise HeatmapRegistrationError("热图匹配后有效颜色覆盖不足，请核对采集区域")
-                digest = hashlib.sha256(contents).hexdigest()
+                digest = hashlib.sha256(raw_contents).hexdigest()
                 directory = data_dir / "projects" / project_id / "heatmap"
                 directory.mkdir(parents=True, exist_ok=True)
                 metadata = {"available": True, "sha256": digest, "sampling_version": SAMPLING_VERSION, "filename": filename,
@@ -992,7 +1037,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 array_temp = directory / f".{token}.npz"
                 meta_temp = directory / f".{token}.json"
                 try:
-                    image_temp.write_bytes(contents)
+                    image_temp.write_bytes(raw_contents)
                     with array_temp.open("wb") as handle:
                         np.savez_compressed(handle, spot_id=arrays["spot_id"], raster=arrays["raster"],
                                             colors=colors, valid=valid)
@@ -1006,7 +1051,7 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
                 return metadata
             except HeatmapRegistrationError:
                 raise
-            except (OSError, ValueError, cv2.error) as error:
+            except (TiffConversionError, OSError, ValueError, cv2.error) as error:
                 raise HeatmapRegistrationError(f"热图处理失败：{error}") from error
 
         return process()
@@ -1089,25 +1134,27 @@ def create_app(data_dir: Path, frontend_dir: Path | None = None) -> FastAPI:
         return metadata
 
     @app.post("/api/projects/{project_id}/heatmap")
-    async def add_heatmap(project_id: str, file: UploadFile = File(...), label: str = Form("")) -> dict:
+    async def add_heatmap(project_id: str, file: UploadFile = File(...), label: str = Form(""),
+                          channel: int | None = Form(None)) -> dict:
         project = store.get_project(project_id)
         if not project or project["status"] != "ready":
             raise HTTPException(404, "项目不存在或尚未处理完成")
         if len(label) > 160:
             raise HTTPException(400, "热图名称不能超过 160 个字符")
+        filename = Path((file.filename or "heatmap.png").replace("\\", "/")).name[:200]
+        max_bytes = 200 * 1024 * 1024 if is_tiff_path(filename) else 40 * 1024 * 1024
         contents = bytearray()
         try:
             while block := await file.read(1024 * 1024):
                 contents.extend(block)
-                if len(contents) > 40 * 1024 * 1024:
-                    raise HTTPException(413, "热图文件不能超过 40 MiB")
+                if len(contents) > max_bytes:
+                    raise HTTPException(413, f"热图文件不能超过 {max_bytes // (1024 * 1024)} MiB")
         finally:
             await file.close()
-        filename = Path((file.filename or "heatmap.png").replace("\\", "/")).name[:200]
         try:
             def locked_process() -> dict:
                 with heatmap_lock:
-                    return prepare_heatmap(project_id, project, contents, filename, label)
+                    return prepare_heatmap(project_id, project, contents, filename, label, channel=channel)
             return await asyncio.to_thread(locked_process)
         except HeatmapRegistrationError as error:
             raise HTTPException(400, str(error)) from error

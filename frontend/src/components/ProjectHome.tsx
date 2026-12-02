@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import './ProjectHome.css';
-import {Alert, Button, Card, Input, Layout, Progress, Space, Typography} from 'antd';
+import {Alert, Button, Card, Input, Layout, Progress, Segmented, Select, Space, Typography} from 'antd';
 import {
   SafetyOutlined,
   AimOutlined,
@@ -18,17 +18,19 @@ import {compressionSupported, gzip, shouldCompress} from '../compress';
 import type {CompressionSample} from '../compress';
 import {optimizePng} from '../png';
 import type {PngOptimization} from '../png';
+import {inspectTiffHeader, isTiffFilename} from '../tiff';
+import type {TiffInfo} from '../tiff';
 import type {Project, UploadRole, UploadSession} from '../types';
 import {apiUrl, apiFetch, errorText} from '../api';
 import {cachePreviewThumbnail, generateClientThumbnail} from '../utils';
 import {TranslatedText, useI18n} from '../i18n';
 
 export const uploadRoleLabels: Record<UploadRole, string> = {
-  pre: '采集前显微图 (PNG)', after: '采集后显微图 (PNG)', sbd: 'SBD 数据文件 (可选)',
-  heatmap: 'MALDI 热图 (PNG)',
+  pre: '采集前显微图 (PNG / TIF)', after: '采集后显微图 (PNG / TIF)', sbd: 'SBD 数据文件 (可选)',
+  heatmap: 'MALDI 热图 (PNG / TIF)',
 };
 export const uploadRoleExtensions: Record<UploadRole, string[]> = {
-  pre: ['.png'], after: ['.png'], sbd: ['.sbd'], heatmap: ['.png'],
+  pre: ['.png', '.tif', '.tiff'], after: ['.png', '.tif', '.tiff'], sbd: ['.sbd'], heatmap: ['.png', '.tif', '.tiff'],
 };
 export const uploadRoles: UploadRole[] = ['pre', 'after', 'sbd', 'heatmap'];
 export const uploadSessionStorageKey = 'spatialbridge.pending-upload';
@@ -91,6 +93,9 @@ export function ProjectHome({
   const [preparingFiles, setPreparingFiles] = useState(false);
   const imageCache = useRef(new WeakMap<File, PngOptimization>());
   const [imageOptimizations, setImageOptimizations] = useState<Map<File, PngOptimization>>(new Map());
+  const [tiffInfos, setTiffInfos] = useState<Map<File, TiffInfo | null>>(new Map());
+  const [channelModes, setChannelModes] = useState<Map<File, 'auto' | 'fixed'>>(new Map());
+  const [fixedChannels, setFixedChannels] = useState<Map<File, number>>(new Map());
   const [paused, setPaused] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [uploadStatus, setUploadStatus] = useState('');
@@ -241,6 +246,12 @@ export function ProjectHome({
     const active = new Set([...selected.pre, ...selected.after, ...selected.heatmap]);
     setImageOptimizations((current) => Array.from(current.keys()).every((file) => active.has(file))
       ? current : new Map(Array.from(current).filter(([file]) => active.has(file))));
+    setTiffInfos((current) => Array.from(current.keys()).every((file) => active.has(file))
+      ? current : new Map(Array.from(current).filter(([file]) => active.has(file))));
+    setChannelModes((current) => Array.from(current.keys()).every((file) => active.has(file))
+      ? current : new Map(Array.from(current).filter(([file]) => active.has(file))));
+    setFixedChannels((current) => Array.from(current.keys()).every((file) => active.has(file))
+      ? current : new Map(Array.from(current).filter(([file]) => active.has(file))));
   }, [selected]);
 
   useEffect(() => {
@@ -277,6 +288,14 @@ export function ProjectHome({
     setSelected((current) => ({...current, [role]: role === 'heatmap' ? [...current[role], ...accepted] : [accepted[0]]}));
     accepted.forEach((file, idx) => {
       animateSelection(file, idx * 80);
+      if (role !== 'sbd' && isTiffFilename(file.name)) {
+        void inspectTiffHeader(file).then((info) => {
+          setTiffInfos((prev) => new Map(prev).set(file, info));
+          if (info) {
+            setFixedChannels((prev) => prev.has(file) ? prev : new Map(prev).set(file, info.defaultChannel));
+          }
+        });
+      }
     });
   };
 
@@ -302,9 +321,15 @@ export function ProjectHome({
   const prepareFile = (role: UploadRole, file: File) => role === 'sbd'
     ? file
     : (imageOptimizations.get(file)?.file ?? file);
+  const selectedChannelFor = (role: UploadRole, file: File): number | undefined => {
+    if (role === 'sbd' || !isTiffFilename(file.name)) return undefined;
+    if ((channelModes.get(file) ?? 'auto') !== 'fixed') return undefined;
+    return fixedChannels.get(file) ?? tiffInfos.get(file)?.defaultChannel ?? 0;
+  };
   const preparedSelection = Object.fromEntries(uploadRoles.map((role) => [role, selected[role].map((file) => prepareFile(role, file))])) as Record<UploadRole, File[]>;
   const selectedImages = [...selected.pre, ...selected.after, ...selected.heatmap];
-  const checkedImages = selectedImages.filter((file) => imageOptimizations.has(file));
+  const hasSelectedTiff = selectedImages.some((file) => isTiffFilename(file.name));
+  const checkedImages = selectedImages.filter((file) => !isTiffFilename(file.name) && imageOptimizations.has(file));
   const originalImageBytes = checkedImages.reduce((sum, file) => sum + file.size, 0);
   const optimizedImageBytes = checkedImages.reduce((sum, file) => sum + imageOptimizations.get(file)!.file.size, 0);
   const allSelected = uploadRoles.flatMap((role) => preparedSelection[role].map((file) => ({role, file})));
@@ -393,7 +418,7 @@ export function ProjectHome({
 
   const showUploadComplete = async (project: Project) => {
     // Generate low-weight client thumbnail strictly for the loading/refining preview
-    if (selected.pre[0]) {
+    if (selected.pre[0] && !isTiffFilename(selected.pre[0].name)) {
       try {
         const thumbUrl = await generateClientThumbnail(selected.pre[0], 640);
         cachePreviewThumbnail(project.id, thumbUrl);
@@ -435,6 +460,12 @@ export function ProjectHome({
       for (const role of ['pre', 'after', 'heatmap'] as const) {
         uploadSelection[role] = [];
         for (const source of selected[role]) {
+          if (isTiffFilename(source.name)) {
+            const result = {file: source, reason: 'unchanged' as const};
+            optimized.set(source, result);
+            uploadSelection[role].push(source);
+            continue;
+          }
           setUploadStatus(t.home.uploadStatusCheckingPng(source.name));
           // Resume older sessions with their original PNG bytes and chunk hashes.
           const resumeOriginal = session?.files.some((file) => file.role === role && file.filename === source.name && file.size === source.size);
@@ -452,14 +483,28 @@ export function ProjectHome({
       setImageOptimizations(optimized);
       setPreparingFiles(false);
       abortRef.current = null;
-      const uploadFiles = uploadRoles.flatMap((role) => uploadSelection[role].map((file) => ({role, file})));
+      const uploadFiles = uploadRoles.flatMap((role) =>
+        uploadSelection[role].map((file, idx) => ({
+          role,
+          file,
+          channel: selectedChannelFor(role, selected[role][idx]),
+        })),
+      );
       let currentSession = session && uploadSessionMatches(session, uploadSelection)
         ? await apiFetch<UploadSession>(`/uploads/${encodeURIComponent(session.id)}`)
         : null;
       if (!currentSession) {
         currentSession = await apiFetch<UploadSession>('/uploads', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({project_name: projectNameInput.trim() || null, files: uploadFiles.map(({role, file}) => ({role, filename: file.name, size: file.size}))}),
+          body: JSON.stringify({
+            project_name: projectNameInput.trim() || null,
+            files: uploadFiles.map(({role, file, channel}) => ({
+              role,
+              filename: file.name,
+              size: file.size,
+              ...(channel !== undefined ? {channel} : {}),
+            })),
+          }),
         });
         setSession(currentSession);
         setProjectNameInput(currentSession.project_name ?? '');
@@ -615,6 +660,19 @@ export function ProjectHome({
                   const mark = fileStatus(file, percent, isDoneUpload);
                   const opt = imageOptimizations.get(file);
                   const sizeDiff = opt && opt.file.size < file.size ? Math.round((1 - opt.file.size / file.size) * 100) : 0;
+                  const isTiff = role !== 'sbd' && isTiffFilename(file.name);
+                  const tiffInfo = isTiff ? tiffInfos.get(file) : undefined;
+                  const channelMode = channelModes.get(file) ?? 'auto';
+                  const fixedChannel = fixedChannels.get(file) ?? tiffInfo?.defaultChannel ?? 0;
+                  const channelOptions = tiffInfo?.channels.length
+                    ? tiffInfo.channels.map((item) => ({
+                      value: item.index,
+                      label: t.home.tiffChannelOption(item.index, item.name),
+                    }))
+                    : Array.from({length: 8}, (_, ch) => ({
+                      value: ch,
+                      label: t.home.tiffChannelOption(ch, null),
+                    }));
 
                   return (
                     <div className="upload-selected-file" key={`${file.name}-${file.size}-${index}`}>
@@ -626,6 +684,39 @@ export function ProjectHome({
                           <span className="upload-file-state" data-status={mark.status}><TranslatedText text={mark.label} /></span>
                           {sizeDiff > 0 && <span className="upload-saving-tag"><TranslatedText text={t.home.optimizedSaving(sizeDiff)} /></span>}
                         </div>
+                        {isTiff && (
+                          <div className="upload-tiff-channel">
+                            <Segmented
+                              size="small"
+                              disabled={uploading || busy}
+                              value={channelMode}
+                              onChange={(val) => {
+                                const nextMode = val as 'auto' | 'fixed';
+                                setChannelModes((prev) => new Map(prev).set(file, nextMode));
+                                if (nextMode === 'fixed' && !fixedChannels.has(file)) {
+                                  setFixedChannels((prev) => new Map(prev).set(file, tiffInfo?.defaultChannel ?? 0));
+                                }
+                              }}
+                              options={[
+                                {value: 'auto', label: t.home.tiffChannelModeAuto},
+                                {value: 'fixed', label: t.home.tiffChannelModeFixed},
+                              ]}
+                            />
+                            {channelMode === 'fixed' ? (
+                              <Select
+                                size="small"
+                                disabled={uploading || busy}
+                                value={fixedChannel}
+                                onChange={(ch) => setFixedChannels((prev) => new Map(prev).set(file, ch))}
+                                options={channelOptions}
+                              />
+                            ) : tiffInfo ? (
+                              <span className="upload-tiff-hint">
+                                <TranslatedText text={t.home.tiffAutoDetected(tiffInfo.defaultChannel, tiffInfo.channels[tiffInfo.defaultChannel]?.name)} />
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
                         {percent != null && <Progress percent={percent} size="small" showInfo={false} strokeColor="#2d6a5b" />}
                       </div>
                       <Button type="text" size="small" disabled={uploading} onClick={() => removeFile(role, index)}><TranslatedText text={t.common.remove} /></Button>
@@ -634,6 +725,7 @@ export function ProjectHome({
                 })}</div> : <StatusMark className="upload-empty" status="pending" size={14} fontSize={10} label={t.home.noFileSelected} />}
               </div>)}
             </div>
+            {hasSelectedTiff && <Typography.Paragraph type="secondary"><TranslatedText text={t.home.tiffConversionNotice} /></Typography.Paragraph>}
             {checkedImages.length > 0 && <Typography.Paragraph type="secondary"><TranslatedText text={optimizedImageBytes < originalImageBytes
               ? t.home.pngOptimizationSummary((originalImageBytes / 1024 / 1024).toFixed(1), (optimizedImageBytes / 1024 / 1024).toFixed(1))
               : t.home.pngOptimizationSkipped} /></Typography.Paragraph>}

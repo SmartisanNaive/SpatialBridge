@@ -15,6 +15,13 @@ import numpy as np
 from PIL import Image
 
 from .models import Registration, Source, serialize
+from .ome_tiff import (
+    convert_tiff_to_png,
+    inspect_tiff,
+    is_tiff_path,
+    load_tiff_gray,
+    png_filename_for_tiff,
+)
 from .tiles import build_tile_pyramid
 
 Image.MAX_IMAGE_PIXELS = None
@@ -34,6 +41,9 @@ def file_hash(path: Path) -> str:
 
 
 def dimensions(path: Path) -> tuple[int, int]:
+    if is_tiff_path(path):
+        info = inspect_tiff(path)
+        return int(info["width"]), int(info["height"])
     with Image.open(path) as image:
         return image.size
 
@@ -100,19 +110,28 @@ def make_quick_preview_thumbnail(source: Path, cache_dir: Path, max_size: int = 
         )
     except (OSError, subprocess.CalledProcessError):
         try:
-            with Image.open(source) as image:
-                if image.mode != "RGB":
-                    rgb_img = Image.new("RGB", image.size, (255, 255, 255))
-                    if image.mode == "RGBA":
-                        rgb_img.paste(image, mask=image.split()[3])
+            if is_tiff_path(source):
+                gray, _ = load_tiff_gray(source, max_width=max_size)
+                img = Image.fromarray(gray, mode="L").convert("RGB")
+                scale = min(1.0, max_size / max(img.width, img.height))
+                new_size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+                if img.size != new_size:
+                    img = img.resize(new_size, Image.Resampling.BILINEAR)
+                img.save(temp_destination, "JPEG", quality=80, optimize=True)
+            else:
+                with Image.open(source) as image:
+                    if image.mode != "RGB":
+                        rgb_img = Image.new("RGB", image.size, (255, 255, 255))
+                        if image.mode == "RGBA":
+                            rgb_img.paste(image, mask=image.split()[3])
+                        else:
+                            rgb_img.paste(image.convert("RGB"))
                     else:
-                        rgb_img.paste(image.convert("RGB"))
-                else:
-                    rgb_img = image
-                scale = min(1.0, max_size / max(rgb_img.width, rgb_img.height))
-                new_size = (max(1, round(rgb_img.width * scale)), max(1, round(rgb_img.height * scale)))
-                resized = rgb_img.resize(new_size, Image.Resampling.BILINEAR)
-                resized.save(temp_destination, "JPEG", quality=80, optimize=True)
+                        rgb_img = image
+                    scale = min(1.0, max_size / max(rgb_img.width, rgb_img.height))
+                    new_size = (max(1, round(rgb_img.width * scale)), max(1, round(rgb_img.height * scale)))
+                    resized = rgb_img.resize(new_size, Image.Resampling.BILINEAR)
+                    resized.save(temp_destination, "JPEG", quality=80, optimize=True)
         except Exception:
             if temp_destination.exists():
                 temp_destination.unlink(missing_ok=True)
@@ -134,6 +153,22 @@ def make_quick_preview_thumbnail(source: Path, cache_dir: Path, max_size: int = 
         return str(destination), 1.0
 
 
+def _find_microscopy_file(micro_dir: Path, exact_names: tuple[str, ...], keywords: tuple[str, ...]) -> Path | None:
+    for name in exact_names:
+        candidate = micro_dir / name
+        if candidate.is_file():
+            return candidate
+    if not micro_dir.is_dir():
+        return None
+    matches = [
+        item for item in sorted(micro_dir.iterdir())
+        if item.is_file()
+        and item.suffix.lower() in {".png", ".tif", ".tiff"}
+        and any(keyword in item.stem.lower() for keyword in keywords)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def find_inputs(source_dir: Path, input_manifest: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Locate registration inputs.
 
@@ -143,35 +178,52 @@ def find_inputs(source_dir: Path, input_manifest: list[dict[str, Any]] | None = 
     """
     if input_manifest:
         by_role: dict[str, list[Path]] = {}
+        labels: dict[str, str] = {}
+        channels: dict[str, int | None] = {}
         for item in input_manifest:
             path = Path(str(item.get("path", ""))).expanduser()
             if not path.is_absolute():
                 path = source_dir / path
             if not path.is_file():
                 raise RegistrationError(f"Uploaded source file is missing: {item.get('filename', path.name)}")
-            by_role.setdefault(str(item.get("role", "")), []).append(path)
+            role = str(item.get("role", ""))
+            by_role.setdefault(role, []).append(path)
+            if role in {"pre", "after"}:
+                labels[role] = str(item.get("original_filename") or item.get("filename") or path.name)
+                raw_channel = item.get("channel")
+                channels[role] = int(raw_channel) if raw_channel is not None else None
         pre_files, after_files = by_role.get("pre", []), by_role.get("after", [])
         if len(pre_files) != 1 or len(after_files) != 1:
-            raise RegistrationError("Uploaded inputs must contain exactly one pre and one after PNG")
+            raise RegistrationError("Uploaded inputs must contain exactly one pre and one after image")
         return {
             "pre": pre_files[0],
             "after": after_files[0],
             "maldi_data": by_role.get("sbd", [None])[0],
             "board_files": by_role.get("board", []),
             "heatmaps": by_role.get("heatmap", []),
+            "labels": labels,
+            "channels": channels,
         }
     micro = source_dir / "MALDI-显微图"
-    pre = micro / "pre-madle.png"
-    after = micro / "after-madle.png"
+    pre = _find_microscopy_file(
+        micro,
+        ("pre-madle.png", "pre-madle.ome.tif", "pre-madle.ome.tiff", "pre-madle.tif", "pre-madle.tiff"),
+        ("pre", "before"),
+    )
+    after = _find_microscopy_file(
+        micro,
+        ("after-madle.png", "after-madle.ome.tif", "after-madle.ome.tiff", "after-madle.tif", "after-madle.tiff"),
+        ("after", "post"),
+    )
     data_dir = source_dir / "MALDI-数据"
     maldi_files = sorted(data_dir.glob("*.sbd"))
     board_dir = source_dir / "MALDI-板图"
     board_files = sorted([*board_dir.glob("*.tif"), *board_dir.glob("*.tiff")])
     heatmap_dir = source_dir / "MALDI-hotmap"
-    heatmaps = sorted(heatmap_dir.glob("*.png"))
-    missing = [str(p) for p in [pre, after] if not p.is_file()]
-    if missing:
-        raise RegistrationError("Expected pre-madle.png and after-madle.png: " + ", ".join(missing))
+    heatmaps = sorted([*heatmap_dir.glob("*.png"), *heatmap_dir.glob("*.tif"), *heatmap_dir.glob("*.tiff")]) if heatmap_dir.is_dir() else []
+    if pre is None or after is None:
+        missing = [name for name, found in [("pre-madle", pre), ("after-madle", after)] if found is None]
+        raise RegistrationError("Expected pre-madle and after-madle microscopy images (.png/.tif): " + ", ".join(missing))
     # Board scans and heat maps are optional. When present, the integration
     # stage uses them to validate the SBD-to-microscopy coordinate chain;
     # missing optional inputs must not prevent the two-image viewer from
@@ -266,6 +318,9 @@ def inspect_maldi_data(path: Path | None) -> dict[str, Any]:
 
 @lru_cache(maxsize=6)
 def _load_gray_cached(path: str, modified_ns: int, size: int, max_width: int) -> tuple[np.ndarray, float]:
+    source_path = Path(path)
+    if is_tiff_path(source_path):
+        return load_tiff_gray(source_path, max_width)
     with Image.open(path) as image:
         image = image.convert("L")
         scale = min(1.0, max_width / image.width)
@@ -618,22 +673,57 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
     update("扫描来源文件")
     files = find_inputs(source_dir, input_manifest)
     project_dir.mkdir(parents=True, exist_ok=True)
-    pre, after = files["pre"], files["after"]
+    cache_dir = project_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    raw_pre, raw_after = files["pre"], files["after"]
     maldi_path = files.get("maldi_data")
-    assert isinstance(pre, Path) and isinstance(after, Path)
+    assert isinstance(raw_pre, Path) and isinstance(raw_after, Path)
+    labels = files.get("labels") or {}
+    channels = files.get("channels") or {}
+
+    def materialize_png(key: str, path: Path, channel: int | None = None) -> tuple[Path, str]:
+        label = labels.get(key) or path.name
+        if not is_tiff_path(path):
+            return path, label
+        update(f"转换 {key} OME-TIFF（应用 LUT）并压缩为 PNG")
+        digest = file_hash(path)[:16]
+        channel_tag = f"ch{channel}" if channel is not None else "auto"
+        converted = cache_dir / f"{key}-{digest}-{channel_tag}.png"
+        if not converted.is_file():
+            convert_tiff_to_png(path, converted, channel=channel)
+        return converted, label
+
+    pre, pre_label = materialize_png("pre", raw_pre, channels.get("pre"))
+    after, after_label = materialize_png("after", raw_after, channels.get("after"))
+    heatmaps: list[Path] = []
+    for idx, hm_path in enumerate(files.get("heatmaps", [])):
+        if not isinstance(hm_path, Path):
+            continue
+        if is_tiff_path(hm_path):
+            update(f"转换热图 TIFF 为 PNG：{hm_path.name}")
+            converted_hm = cache_dir / f"heatmap-{idx}-{file_hash(hm_path)[:16]}-{png_filename_for_tiff(hm_path.name)}"
+            if not converted_hm.is_file():
+                convert_tiff_to_png(hm_path, converted_hm)
+            heatmaps.append(converted_hm)
+        else:
+            heatmaps.append(hm_path)
+
     source_objects: list[Source] = []
     update("生成多级图像瓦片")
-    for key, role, path in [("pre", "microscopy_pre", pre), ("after", "microscopy_after", after)]:
+    for key, role, path, label in [
+        ("pre", "microscopy_pre", pre, pre_label),
+        ("after", "microscopy_after", after, after_label),
+    ]:
         width, height = dimensions(path)
         source_sha256 = file_hash(path)
-        preview_path, preview_scale = make_browser_preview(path, project_dir / "cache")
+        preview_path, preview_scale = make_browser_preview(path, cache_dir)
         pyramid = build_tile_pyramid(
             path,
             project_dir / "pyramids" / f"{key}-{source_sha256[:16]}",
             source_sha256,
             progress=lambda completed, total, label=key: update(f"生成 {label} 高清瓦片（{completed}/{total}）"),
         )
-        source_objects.append(Source(key, role, str(path.resolve()), width, height, source_sha256, path.name,
+        source_objects.append(Source(key, role, str(path.resolve()), width, height, source_sha256, label,
                                      preview_path=("project://" + Path(preview_path).resolve().relative_to(project_dir.resolve()).as_posix()) if preview_path else None,
                                      preview_scale=preview_scale,
                                      tile_pyramid_path="project://" + Path(pyramid["path"]).resolve().relative_to(project_dir.resolve()).as_posix(),
@@ -654,7 +744,7 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
         spatial_mapping, pit_artifact = build_spatial_mapping(
             project_dir, pre, after, maldi_path if isinstance(maldi_path, Path) else None,
             [item for item in files.get("board_files", []) if isinstance(item, Path)],
-            [item for item in files.get("heatmaps", []) if isinstance(item, Path)],
+            heatmaps,
             after_to_pre.matrix, progress=update,
         )
     except Exception as error:

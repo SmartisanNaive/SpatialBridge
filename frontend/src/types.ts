@@ -29,7 +29,7 @@ export type Project = {id: string; created_at?: string; deleted_at?: string | nu
 export type DemoInfo = {available: boolean; label: string};
 export type UploadRole = 'pre' | 'after' | 'sbd' | 'heatmap';
 export type UploadChunk = {index: number; size: number; sha256: string};
-export type UploadFileState = {id: string; role: UploadRole; filename: string; size: number; chunk_size: number; total_chunks: number; uploaded_chunks: number[]; chunks: UploadChunk[]; uploaded_size: number};
+export type UploadFileState = {id: string; role: UploadRole; filename: string; size: number; chunk_size: number; total_chunks: number; channel?: number | null; uploaded_chunks: number[]; chunks: UploadChunk[]; uploaded_size: number};
 export type UploadSession = {id: string; created_at: string; project_name?: string | null; status: string; completed_project_id?: string | null; error?: string | null; files: UploadFileState[]};
 export type CoordinateModel = {
   schema_version?: number;

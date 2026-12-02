@@ -188,3 +188,20 @@
 .home-lens-card .ant-btn:disabled {
   color: #9ba7a2 !important;
 }
+
+.upload-tiff-channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.upload-tiff-channel .ant-select {
+  min-width: 150px;
+}
+
+.upload-tiff-hint {
+  color: #6b7d76;
+  font-size: 11px;
+}

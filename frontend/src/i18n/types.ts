@@ -68,6 +68,11 @@ export interface Translations {
     uploadStatusParsingSbd: string;
     uploadStatusCheckingPng: (filename: string) => string;
     uploadStatusOptimizingPng: (filename: string, mb: string) => string;
+    tiffChannelModeAuto: string;
+    tiffChannelModeFixed: string;
+    tiffChannelOption: (index: number, name?: string | null) => string;
+    tiffAutoDetected: (index: number, name?: string | null) => string;
+    tiffConversionNotice: string;
     uploadStatusUploadingChunk: (filename: string, index: number, total: number) => string;
     uploadStatusCancelled: string;
     uploadStatusAssembling: string;

@@ -43,6 +43,12 @@ export function localizeBackendStage(rawStage: string, lang: 'zh' | 'en'): strin
   if (rawStage.includes('排队等待处理')) return 'Queued for processing';
   if (rawStage.includes('准备处理数据') || rawStage.includes('准备处理来源数据')) return 'Preparing data for processing';
   if (rawStage.includes('扫描来源文件')) return 'Scanning source files';
+  const omeConvertMatch = rawStage.match(/转换\s*(\w+)\s*OME-TIFF/);
+  if (omeConvertMatch) {
+    const layer = omeConvertMatch[1] === 'pre' ? 'pre-acquisition' : omeConvertMatch[1] === 'after' ? 'post-acquisition' : omeConvertMatch[1];
+    return `Converting ${layer} OME-TIFF with LUT to PNG`;
+  }
+  if (rawStage.includes('转换热图 TIFF')) return 'Converting heatmap TIFF to PNG';
   if (rawStage.includes('生成多级图像瓦片')) return 'Generating multi-level image tiles';
   const tileMatch = rawStage.match(/生成\s*(\w+)\s*高清瓦片[（(](\d+\s*\/\s*\d+)[)）]/);
   if (tileMatch) {
@@ -82,4 +88,23 @@ export function selectInitialViewport(session: ViewLike | null | undefined) {
 
 export function hasViewport(viewport: Record<string, unknown> | null | undefined) {
   return Boolean(viewport && typeof viewport.x === 'number' && Number.isFinite(viewport.x) && typeof viewport.y === 'number' && Number.isFinite(viewport.y) && typeof viewport.zoom === 'number' && Number.isFinite(viewport.zoom));
+}
+
+export function screenTransitionKey(
+  route: AppRoute,
+  activeProject: {id: string; status: string; report?: unknown} | null | undefined,
+  projectLoading: boolean,
+): string {
+  if (route.kind === 'home') return 'home';
+  if (projectLoading || !activeProject || activeProject.id !== route.id) {
+    return `project-${route.id}-loading`;
+  }
+  if (activeProject.status === 'failed' || (activeProject.status === 'ready' && !activeProject.report)) {
+    return `project-${route.id}-failed`;
+  }
+  if (activeProject.status !== 'ready') {
+    // Keep queued/running/processing on one key so ProcessingScreen does not unmount and flash.
+    return `project-${route.id}-processing`;
+  }
+  return `project-${route.id}-ready`;
 }

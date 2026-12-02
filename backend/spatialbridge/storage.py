@@ -33,7 +33,9 @@ class Store:
           id TEXT PRIMARY KEY, upload_id TEXT NOT NULL, role TEXT NOT NULL,
           filename TEXT NOT NULL, size INTEGER NOT NULL, chunk_size INTEGER NOT NULL,
           total_chunks INTEGER NOT NULL, final_path TEXT, full_sha256 TEXT,
+          channel INTEGER,
           UNIQUE(upload_id, id))""")
+        self._ensure_column("upload_files", "channel", "INTEGER")
         self.db.execute("""CREATE TABLE IF NOT EXISTS upload_chunks (
           upload_id TEXT NOT NULL, file_id TEXT NOT NULL, chunk_index INTEGER NOT NULL,
           size INTEGER NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
@@ -190,10 +192,10 @@ class Store:
                             (upload_id, created_at, project_name))
             for item in files:
                 self.db.execute("""INSERT INTO upload_files
-                  (id, upload_id, role, filename, size, chunk_size, total_chunks)
-                  VALUES (?, ?, ?, ?, ?, ?, ?)""", (
+                  (id, upload_id, role, filename, size, chunk_size, total_chunks, channel)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (
                     item["id"], upload_id, item["role"], item["filename"], int(item["size"]),
-                    int(item["chunk_size"]), int(item["total_chunks"])))
+                    int(item["chunk_size"]), int(item["total_chunks"]), item.get("channel")))
             self.db.commit()
         return self.get_upload(upload_id)  # type: ignore[return-value]
 
