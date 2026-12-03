@@ -365,16 +365,12 @@ def order_quad(points: np.ndarray) -> np.ndarray:
     return np.roll(ordered, -start, axis=0)
 
 
-def detect_markers(image: np.ndarray, *, damaged: bool = False) -> list[dict[str, Any]]:
-    """Detect circle-square markers; damaged board scans need finer thresholds.
-
-    The damaged mode supplies coarse alignment candidates only. Their lattice
-    identity and geometry must be independently validated before mapping spots.
-    """
+def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
+    """Detect a square hole enclosed by a round outer contour in either polarity."""
     blurred = cv2.GaussianBlur(image, (5, 5), 0)
     # Fixed 15-level steps can skip the entire useful contrast range of a
     # dark scan. Keep them for compatibility and sample the occupied range too.
-    thresholds = sorted(set(range(35, 221, 3 if damaged else 15)) |
+    thresholds = sorted(set(range(35, 221, 15)) |
                         set(int(value) for value in np.percentile(blurred, np.linspace(2, 98, 25))))
     candidates: list[dict[str, Any]] = []
     for threshold in thresholds:
@@ -416,7 +412,7 @@ def detect_markers(image: np.ndarray, *, damaged: bool = False) -> list[dict[str
                 if not outer_moments["m00"]:
                     continue
                 outer_centre = np.array([outer_moments["m10"], outer_moments["m01"]]) / outer_moments["m00"]
-                if not (hull_circularity > 0.85 and outer_area / max(hull_area, 1) > (0.78 if damaged else 0.90)
+                if not (hull_circularity > 0.85 and outer_area / max(hull_area, 1) > 0.90
                         and 0.8 < ow / oh < 1.25
                         and ox > 0 and oy > 0
                         and ox + ow < image.shape[1] and oy + oh < image.shape[0]
@@ -772,22 +768,6 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
                        model_text,
                        "灼烧坑检测先从全幅清晰方坑恢复相邻行列，再用 SpaceM 的尺度化局部响应确认节点；模糊区域保留网格候选，不逐点改写 20 μm 方框。",
                        "自动值来自所选 SBD normalization 字段；人工赋值单独保存，不会改写原始 SBD。"]
-        if spatial_mapping.get("partial_overlap"):
-            limitations[:4] = [
-                f"SBD raster {primary_raster} 的可见局部网格已通过区域、方向、行列偏移和几何验证。",
-                "只映射已校准的可见区域；未拍到的采样点和其他 raster 保持未映射。",
-                f"局部光学网格校准版本 {calibration_version}；不向完整 SBD 分布外推。",
-                "弹坑响应只用于确认节点，不改变 SBD 点位编号和 20 μm 物理尺寸。",
-            ]
-        if spatial_mapping.get("automatic_values_enabled") is False:
-            identity = spatial_mapping.get("identity_validation") or {}
-            uncertainty = identity.get("row_offset_uncertainty_steps", 0)
-            limitations = [
-                f"{len(spatial_mapping.get('mapped_rasters') or [])} 个采样区域已通过完整列数和联合网格几何验证。",
-                f"上下裁切方向缺少原始边界；板图标记估计的绝对行号约有 ±{uncertainty:g} 行不确定性。",
-                "网格位置可用于区域叠加复核；候选点位编号尚未确认，自动取值和带值导出已禁用。",
-                "只显示图像覆盖的局部采样点，不把完整 SBD 压缩进当前视野。",
-            ]
     else:
         limitations = ["当前没有建立 SBD→显微图坐标链，自动灼烧坑检测和自动取值不可用。",
                        "当前为区域级前后图像对齐，不承诺细胞尺度精度。",

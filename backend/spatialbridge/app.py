@@ -29,7 +29,6 @@ from pydantic import BaseModel, Field
 
 from .heatmap import SAMPLING_VERSION, HeatmapRegistrationError, crop_board_reference, match_heatmap, sample_spot_colours
 from .lattice import evaluate_coordinate_model
-from .estimation import estimate_cropped_mapping
 from .ome_tiff import (
     TiffConversionError,
     convert_tiff_bytes_to_png_bytes,
@@ -81,20 +80,6 @@ class IonRequest(BaseModel):
     region: str | None = None
 
 
-class SpotIntensityRequest(BaseModel):
-    value: float | None = Field(ge=0, allow_inf_nan=False, strict=True)
-    field: str | None = None
-    ion: IonTarget | None = None
-    aggregation: Literal["sum", "max"] = "sum"
-    normalization: str | None = None
-    region: str | None = None
-
-
-class RegistrationEstimateRequest(BaseModel):
-    row_offset_steps: int = Field(default=3, ge=-4, le=4, strict=True)
-    max_completion_steps: int = Field(default=4, ge=0, le=4, strict=True)
-
-
 class ViewRequest(BaseModel):
     viewport: dict
     settings: dict[str, Any] = Field(default_factory=dict)
@@ -119,7 +104,6 @@ def create_app(
     heatmap_lock = threading.Lock()
     pyramid_lock = threading.Lock()
     spot_arrays_lock = threading.Lock()
-    estimation_lock = threading.Lock()
     spot_arrays_cache: dict[str, tuple[int, dict[str, np.ndarray]]] = {}
     rendered_tile_locks: dict[str, threading.Lock] = {}
     rendered_tile_locks_guard = threading.Lock()
@@ -864,33 +848,13 @@ def create_app(
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise spectral_error(error) from error
 
-    def ion_channel_key(channel: dict, aggregation: str, normalization: str | None, region: str | None) -> str:
-        identity = {"mz": float(channel["mz"]), "tolerance": float(channel["tolerance"]),
-                    "unit": channel["unit"], "aggregation": aggregation,
-                    "normalization": normalization or None, "region": region or None}
-        return "ion:" + json.dumps(identity, sort_keys=True, separators=(",", ":"))
-
-    def apply_ion_overrides(project_id: str, result: dict) -> dict:
-        indices = {int(spot_id): i for i, spot_id in enumerate(result["spot_ids"])}
-        for channel in result["channels"]:
-            key = ion_channel_key(channel, result["aggregation"], result.get("normalization"), result.get("region"))
-            originals = {}
-            for spot_id, value in store.intensity_overrides(project_id, key).items():
-                index = indices.get(spot_id)
-                if index is not None:
-                    originals[str(spot_id)] = channel["intensities"][index]
-                    channel["intensities"][index] = value
-            channel["manual_originals"] = originals
-        return result
-
     @app.post("/api/projects/{project_id}/spectra/ions")
     def ion_signals(project_id: str, request: IonRequest) -> dict:
         project = spectral_project(project_id)
         try:
             with SBDReader(spectral_source(project_id, project)) as reader:
-                result = reader.ion_signals([target.model_dump() for target in request.targets], request.aggregation,
-                                            request.normalization, request.region)
-            return apply_ion_overrides(project_id, result)
+                return reader.ion_signals([target.model_dump() for target in request.targets], request.aggregation,
+                                          request.normalization, request.region)
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise spectral_error(error) from error
 
@@ -921,51 +885,6 @@ def create_app(
                 values = {key: loaded[key] for key in loaded.files}
             spot_arrays_cache[cache_key] = (stamp, values)
             return values
-
-    @app.post("/api/projects/{project_id}/registration/estimate")
-    def estimate_registration(project_id: str, request: RegistrationEstimateRequest) -> dict:
-        """Apply an explicit row assumption; preserve the original cache and report."""
-        with estimation_lock:
-            project = store.get_project(project_id)
-            if not project or project["status"] != "ready":
-                raise HTTPException(404, "Project not ready")
-            report = project["report"]
-            current = (report.get("spatial_mapping") or {}).get("estimation") or {}
-            project_dir = data_dir / "projects" / project_id
-            backup = project_dir / "report-before-row-estimate.json"
-            if current.get("enabled"):
-                if (current.get("row_offset_steps") == request.row_offset_steps and
-                        current.get("max_completion_steps") == request.max_completion_steps):
-                    return project
-                try:
-                    report = json.loads(backup.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as error:
-                    raise HTTPException(409, "无法读取原始配准，请检查配准备份。") from error
-            elif backup.exists():
-                raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
-            # Every adjustment starts from the original model and measurements.
-            source_cache = spot_cache(project_id, {"report": report})
-            try:
-                changed, arrays = estimate_cropped_mapping(
-                    report, load_spot_arrays(source_cache), request.row_offset_steps, request.max_completion_steps)
-            except (ValueError, KeyError, TypeError, np.linalg.LinAlgError) as error:
-                raise HTTPException(409, str(error)) from error
-            cache_name = f"sbd-spots-assumed-row{request.row_offset_steps:+d}-edge{request.max_completion_steps}.npz"
-            destination = project_dir / cache_name
-            if not current.get("enabled"):
-                if destination.exists():
-                    raise HTTPException(409, "估计文件已存在，未覆盖；请检查之前的估计结果。")
-                with backup.open("x", encoding="utf-8") as stream:
-                    json.dump(report, stream, ensure_ascii=False, indent=2)
-            if not destination.exists():
-                with destination.open("xb") as stream:
-                    np.savez_compressed(stream, **arrays)
-            changed["spatial_mapping"]["spot_cache"] = cache_name
-            changed["spatial_mapping"]["estimation"]["original_report"] = backup.name
-            changed["spatial_mapping"]["estimation"]["original_spot_cache"] = source_cache.name
-            (project_dir / "report.json").write_text(json.dumps(changed, ensure_ascii=False, indent=2), encoding="utf-8")
-            store.update_project(project_id, "ready", {"report": changed})
-            return store.get_project(project_id)
 
     def heatmap_metadata(project_id: str) -> dict:
         path = data_dir / "projects" / project_id / "heatmap" / "active.json"
@@ -1220,11 +1139,6 @@ def create_app(
             return points[:, 0].astype(np.float32), points[:, 1].astype(np.float32)
         return data[f"{layer}_x"], data[f"{layer}_y"]
 
-    def require_spot_identity(report: dict) -> None:
-        mapping = report.get("spatial_mapping") or {}
-        if mapping.get("automatic_values_enabled") is False:
-            raise HTTPException(409, "采样区域已配准，但裁切方向的绝对行号尚未确认，暂不能按图像位置读取或导出 SBD 数值。")
-
     def spot_fields(report: dict) -> list[dict]:
         mapping = report.get("spatial_mapping") or {}
         return mapping.get("value_fields") or (report.get("maldi_data") or {}).get("value_fields") or []
@@ -1238,16 +1152,11 @@ def create_app(
                 return field, int(field.get("index", index))
         return fields[0], int(fields[0].get("index", 0))
 
-    def field_overrides(project_id: str, report: dict) -> dict[str, dict[int, float]]:
-        return {field["key"]: store.intensity_overrides(project_id, f'field:{field["key"]}')
-                for field in spot_fields(report) if field.get("key")}
-
     def spot_payload(data: Any, index: int, field: dict | None, field_index: int | None,
                      pre_coordinates: tuple[np.ndarray, np.ndarray] | None = None,
                      after_coordinates: tuple[np.ndarray, np.ndarray] | None = None,
                      value_fields: list[dict] | None = None,
-                     calibration_version: str | None = None,
-                     overrides: dict[str, dict[int, float]] | None = None) -> dict:
+                     calibration_version: str | None = None) -> dict:
         def number(key: str, fallback: float | None = None) -> float | None:
             value = float(data[key][index])
             if key == "pit_score" and value < -1e8:
@@ -1274,9 +1183,6 @@ def create_app(
             "world_y": number("world_y"),
             "mapped": bool(data["mapped"][index]),
             "detected": bool(data["detected"][index]),
-            "identity_estimated": bool(data["identity_estimated"][index]) if "identity_estimated" in data else False,
-            "geometry_estimated": bool(data["geometry_estimated"][index]) if "geometry_estimated" in data else False,
-            "row_offset_steps": int(data["row_offset_steps"][index]) if "row_offset_steps" in data else 0,
             "calibration_version": calibration_version,
             "pit_score": number("pit_score"),
             "pit_offset_px": number("pit_offset_px"),
@@ -1301,75 +1207,7 @@ def create_app(
             if value_key in data:
                 value = float(data[value_key][index])
                 payload["value"] = value if np.isfinite(value) else None
-        spot_id = payload["spot_id"]
-        for normalization in payload["normalizations"]:
-            values = (overrides or {}).get(normalization["key"], {})
-            if spot_id in values:
-                normalization["value"] = values[spot_id]
-        values = (overrides or {}).get(payload["field_key"], {})
-        payload["original_value"] = payload["value"]
-        payload["manual_value"] = spot_id in values
-        if spot_id in values:
-            payload["value"] = values[spot_id]
         return payload
-
-    @app.put("/api/projects/{project_id}/spots/{spot_id}/intensity")
-    def set_spot_intensity(project_id: str, spot_id: int, request: SpotIntensityRequest) -> dict:
-        project = spectral_project(project_id)
-        if project.get("status") != "ready" or not project.get("report"):
-            raise HTTPException(404, "Project not ready")
-        report = project["report"]
-        require_spot_identity(report)
-        if (request.field is None) == (request.ion is None):
-            raise HTTPException(422, "请选择一个数值字段或离子通道。")
-        data = load_spot_arrays(spot_cache(project_id, project))
-        indices = np.flatnonzero(data["spot_id"] == spot_id)
-        if not len(indices):
-            raise HTTPException(404, "采样点不存在")
-        if request.ion is not None:
-            try:
-                with SBDReader(spectral_source(project_id, project)) as reader:
-                    result = reader.ion_signals([request.ion.model_dump()], request.aggregation,
-                                                request.normalization, request.region)
-            except (ValueError, OSError, KeyError, TypeError) as error:
-                raise spectral_error(error) from error
-            try:
-                index = result["spot_ids"].index(spot_id)
-            except ValueError as error:
-                raise HTTPException(404, "当前通道中没有此采样点") from error
-            original = result["channels"][0]["intensities"][index]
-            key = ion_channel_key(result["channels"][0], result["aggregation"],
-                                  result.get("normalization"), result.get("region"))
-        else:
-            field, field_index = spot_field(report, request.field)
-            if field is None or request.field != field.get("key") or f"value_{field_index}" not in data:
-                raise HTTPException(404, "数值字段不存在")
-            original = float(data[f"value_{field_index}"][indices[0]])
-            original = original if math.isfinite(original) else None
-            key = f'field:{field["key"]}'
-        store.set_intensity_override(project_id, key, spot_id, request.value)
-        return {"spot_id": spot_id, "value": request.value if request.value is not None else original,
-                "original_value": original, "manual_value": request.value is not None}
-
-    @app.get("/api/projects/{project_id}/spots/intensities")
-    def spot_intensities(project_id: str, field: str) -> dict:
-        project = spectral_project(project_id)
-        if project.get("status") != "ready" or not project.get("report"):
-            raise HTTPException(404, "Project not ready")
-        report = project["report"]
-        require_spot_identity(report)
-        spec, field_index = spot_field(report, field)
-        data = load_spot_arrays(spot_cache(project_id, project))
-        if spec is None or spec.get("key") != field or f"value_{field_index}" not in data:
-            raise HTTPException(404, "数值字段不存在")
-        values = data[f"value_{field_index}"].astype(float).copy()
-        overrides = store.intensity_overrides(project_id, f"field:{field}")
-        for i, spot_id in enumerate(data["spot_id"]):
-            if int(spot_id) in overrides:
-                values[i] = overrides[int(spot_id)]
-        return {"spot_ids": data["spot_id"].astype(int).tolist(), "rasters": data["raster"].astype(int).tolist(),
-                "intensities": np.where(np.isfinite(values), values, 0).tolist(), "field": spec,
-                "has_overrides": bool(overrides)}
 
     @app.get("/api/projects/{project_id}/spots/overlay")
     def spot_overlay(project_id: str, raster: int | None = None, detected: bool | None = None,
@@ -1419,9 +1257,6 @@ def create_app(
                   "world_y": float(data["world_y"][index]) if np.isfinite(data["world_y"][index]) else None,
                   "mapped": bool(data["mapped"][index]),
                   "detected": bool(data["detected"][index]),
-                  "identity_estimated": bool(data["identity_estimated"][index]) if "identity_estimated" in data else False,
-                  "geometry_estimated": bool(data["geometry_estimated"][index]) if "geometry_estimated" in data else False,
-                  "row_offset_steps": int(data["row_offset_steps"][index]) if "row_offset_steps" in data else 0,
                   "calibration_version": calibration_version} for index in indices]
         return {"items": items, "total": int(indices.size),
                 "detected_total": int(data["detected"][indices].astype(bool).sum()),
@@ -1438,7 +1273,6 @@ def create_app(
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
-        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
@@ -1523,7 +1357,7 @@ def create_app(
             return {"found": False, "nearest_distance_px": nearest_distance,
                     "reason": "点击位置附近没有已确认的 SBD 灼烧坑"}
         payload = spot_payload(data, winner, field_spec, field_index, pre_coordinates, after_coordinates,
-                               spot_fields(report), calibration_version, field_overrides(project_id, report))
+                               spot_fields(report), calibration_version)
         payload["found"] = True
         payload["distance_px"] = nearest_distance
         payload["footprint_distance_px"] = float(footprint_distance)
@@ -1540,7 +1374,6 @@ def create_app(
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
-        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
@@ -1569,9 +1402,8 @@ def create_app(
         sampled = total > safe_limit
         if sampled:
             indices = indices[np.linspace(0, total - 1, safe_limit).round().astype(np.int64)]
-        overrides = field_overrides(project_id, report)
         items = [spot_payload(data, int(index), field_spec, field_index, pre_coordinates, after_coordinates,
-                              spot_fields(report), calibration_version, overrides) for index in indices]
+                              spot_fields(report), calibration_version) for index in indices]
         return {"items": items, "total": total, "returned": len(items), "sampled": sampled,
                 "field": field_spec, "calibration_version": calibration_version}
 
@@ -1581,31 +1413,23 @@ def create_app(
         if not project or project["status"] != "ready":
             raise HTTPException(404, "Project not ready")
         report = project["report"]
-        require_spot_identity(report)
         cache_path = spot_cache(project_id, project)
         field_spec, field_index = spot_field(report, field)
         data = load_spot_arrays(cache_path)
         pre_coordinates = canonical_coordinates(report, data, "pre")
         after_coordinates = canonical_coordinates(report, data, "after")
         calibration_version = (report.get("spatial_mapping") or {}).get("calibration_version")
-        estimated = bool(((report.get("spatial_mapping") or {}).get("estimation") or {}).get("enabled"))
-        overrides = field_overrides(project_id, report)
-        manual_ids = list(overrides.get((field_spec or {}).get("key"), {}))
-        exported = data["mapped" if estimated else "detected"].astype(bool).copy()
-        if manual_ids:
-            exported |= data["mapped"].astype(bool) & np.isin(data["spot_id"], manual_ids)
-        indices = np.flatnonzero(exported)
+        indices = np.flatnonzero(data["detected"].astype(bool))
         output = io.StringIO(newline="")
         fieldnames = ["spot_id", "raster", "pre_x", "pre_y", "after_x", "after_y",
                       "world_x", "world_y",
                       "original_x", "original_y", "detected", "pit_score", "pit_offset_px",
-                      "field_key", "field_label", "value", "calibration_version",
-                      "identity_estimated", "geometry_estimated", "row_offset_steps"]
+                      "field_key", "field_label", "value", "calibration_version"]
         writer = csv.DictWriter(output, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for index in indices:
             item = spot_payload(data, int(index), field_spec, field_index, pre_coordinates, after_coordinates,
-                                spot_fields(report), calibration_version, overrides)
+                                spot_fields(report), calibration_version)
             writer.writerow({key: item.get(key, "") if item.get(key, "") is not None else "" for key in fieldnames})
         return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{project_id}-burn-pits.csv"'})

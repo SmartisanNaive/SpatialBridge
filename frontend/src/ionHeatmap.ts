@@ -8,7 +8,6 @@ export type IonChannel = {
   mz_max: number;
   bin_count: number;
   intensities: number[];
-  manual_originals?: Record<string, number>;
 };
 
 export type IonExtractionResult = {
@@ -156,25 +155,13 @@ export function buildIonHeatmapColors(
   primaryRaster?: number | null,
 ): IonHeatmapBuildResult {
   const channel = data.channels[config.channelIndex] ?? data.channels[0];
-  return buildIntensityHeatmapColors({
-    spot_ids: data.spot_ids,
-    rasters: data.rasters,
-    intensities: channel?.intensities ?? [],
-  }, config, primaryRaster);
-}
-
-export function buildIntensityHeatmapColors(
-  data: {spot_ids: number[]; rasters: number[]; intensities: number[]},
-  config: Omit<IonHeatmapConfig, 'channelIndex'>,
-  primaryRaster?: number | null,
-): IonHeatmapBuildResult {
   const colors: HeatmapColors = new Map();
   const values = new Map<number, number>();
-  if (!data.spot_ids.length) {
+  if (!channel || !data.spot_ids.length) {
     return {colors, values, stats: {min: 0, max: 0, p99: 0, vmax: 0, nonZeroCount: 0, totalCount: 0}};
   }
 
-  const intensities = data.intensities;
+  const intensities = channel.intensities;
   const rasters = data.rasters;
   const filterRaster = primaryRaster != null && Number.isFinite(primaryRaster) && rasters.length === data.spot_ids.length;
 

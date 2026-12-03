@@ -9,8 +9,8 @@
 ## 1. 模块边界与数据约定
 
 ### 1.1 纯逻辑与框架解耦
-- **后端**：算法与读取模块（`registration.py`、`lattice.py`、`heatmap.py`、`cropped.py`、`estimation.py`、`ome_tiff.py`、`sbd.py`、`tiles.py`、`integration.py`、`spectra.py`）保持纯 Python / NumPy / `Path` 接口，返回字典或数据类，与 FastAPI 的 `Request`、`Response` 和 `HTTPException` 解耦，以便 CLI（`spatialbridge register`）和单元测试直接调用。
-- **前端**：纯逻辑模块（如 `flow.ts`、`hash.ts`、`compress.ts`、`png-core.ts`、`sbd-package.ts`、`tiff.ts`、`ionHeatmap.ts`、`spectrumUtils.ts`、`registrationAdjustment.ts`、`gridDetail.ts`、`gridGroups.ts`）与 React Hook 和 DOM API 解耦，可在 `bun test` 下独立运行。
+- **后端**：算法与读取模块（`registration.py`、`lattice.py`、`heatmap.py`、`ome_tiff.py`、`sbd.py`、`tiles.py`、`integration.py`、`spectra.py`）保持纯 Python / NumPy / `Path` 接口，返回字典或数据类，与 FastAPI 的 `Request`、`Response` 和 `HTTPException` 解耦，以便 CLI（`spatialbridge register`）和单元测试直接调用。
+- **前端**：纯逻辑模块（如 `flow.ts`、`hash.ts`、`compress.ts`、`png-core.ts`、`sbd-package.ts`、`tiff.ts`、`ionHeatmap.ts`、`spectrumUtils.ts`、`gridDetail.ts`、`gridGroups.ts`）与 React Hook 和 DOM API 解耦，可在 `bun test` 下独立运行。
 
 ### 1.2 只读输入与大图内存控制
 - **来源只读**：原始显微图和 SBD 文件只读访问；分析产物、临时分片、瓦片缓存和数据库统一写入 `--data-dir` 指定的目录。

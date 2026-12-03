@@ -2,8 +2,7 @@ import {Collapse, Typography} from 'antd';
 import {CheckCircleFilled, SettingOutlined} from '@ant-design/icons';
 import {apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
-import type {Project, Registration, Report, Source, SpatialMapping} from '../types';
-import {RegistrationEstimateControl} from './RegistrationEstimateControl';
+import type {Registration, Report, Source, SpatialMapping} from '../types';
 import {limitationLabel, methodLabel, qualityLabel} from '../utils';
 
 export function WorkbenchReportView({
@@ -15,8 +14,6 @@ export function WorkbenchReportView({
   mapping,
   mappingSuccess,
   autoPitTotal,
-  onProjectChange,
-  upwardOffsetSign,
 }: {
   projectId: string;
   report: Report;
@@ -26,12 +23,8 @@ export function WorkbenchReportView({
   mapping?: SpatialMapping;
   mappingSuccess: boolean;
   autoPitTotal: number;
-  onProjectChange: (project: Project) => void;
-  upwardOffsetSign: number | null;
 }) {
   const {t, language} = useI18n();
-  const estimatedMapping = mapping?.estimation?.enabled === true;
-  const estimatedStatus = language === 'zh' ? '估计配准' : 'Estimated registration';
   const chainP95 = mapping?.coordinate_validation?.world_chain_pre_vs_after_px?.p95_px;
   const opticalP95 = mapping?.metrics?.lattice_matching?.optical_validation?.candidates?.find(
     (item) => item.degree === mapping?.metrics?.lattice_matching?.optical_validation?.selected_degree,
@@ -50,16 +43,14 @@ export function WorkbenchReportView({
         <div>
           {!mappingSuccess && (
             <strong>
-              <TranslatedText text={estimatedMapping ? estimatedStatus : t.workbench.suggestReview} />
+              <TranslatedText text={t.workbench.suggestReview} />
             </strong>
           )}
-          {!estimatedMapping && <span>
+          <span>
             <TranslatedText text={qualityLabel(mapping?.quality, language)} />
-          </span>}
+          </span>
         </div>
       </div>
-
-      <RegistrationEstimateControl projectId={projectId} mapping={mapping} upwardOffsetSign={upwardOffsetSign} onApplied={onProjectChange} />
 
       <div className="report-metrics wb-report-metrics">
         <div>
@@ -155,7 +146,7 @@ export function WorkbenchReportView({
               </div>
             ),
           },
-          ...(!estimatedMapping ? [{
+          {
             key: 'limitations',
             label: t.workbench.limitationsTab,
             children: (
@@ -167,7 +158,7 @@ export function WorkbenchReportView({
                 ))}
               </ul>
             ),
-          }] : []),
+          },
         ]}
       />
     </div>

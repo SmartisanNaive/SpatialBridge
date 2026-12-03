@@ -45,7 +45,6 @@ bun run --cwd frontend desktop:typecheck
 | `desktop.py` | Electron 桌面端启动入口与父进程退出监听 |
 | `registration.py` | 来源识别、SBD 读取、采集前后显微图配准 |
 | `lattice.py` | 灼烧坑晶格拟合与多项式模型选择 |
-| `cropped.py` / `estimation.py` | 裁剪区域拼接配准、行号假设与边界补全 |
 | `ome_tiff.py` | 多通道 OME-TIFF / LUT TIFF 校验、通道提取与转码 |
 | `heatmap.py` | 热图图片配准、方向判定与颜色采样 |
 | `integration.py` | SBD 坐标链、空间映射（`spatial_mapping`）与一致性诊断 |

@@ -77,7 +77,6 @@ function downloadCsv(filename: string, rows: (string | number | null | undefined
 export function SpectraPanel({
   projectId,
   initialIons = null,
-  intensityVersion = 0,
   activeChannelIndex = 0,
   canOverlay = false,
   onApplyIonHeatmap,
@@ -85,7 +84,6 @@ export function SpectraPanel({
 }: {
   projectId: string;
   initialIons?: IonExtractionResult | null;
-  intensityVersion?: number;
   activeChannelIndex?: number;
   canOverlay?: boolean;
   onApplyIonHeatmap?: (data: IonExtractionResult, channelIndex: number) => void;
@@ -119,7 +117,7 @@ export function SpectraPanel({
   const summary = useQuery<Summary>(scope);
   const attachment = useQuery<Summary>(`${projectId}:${path}`);
   const mean = useQuery<Spectrum>(`${scope}:${meanId ?? ''}`);
-  const ions = useQuery<Ions>(JSON.stringify([scope, targets, aggregation, normalization, region, intensityVersion]));
+  const ions = useQuery<Ions>(JSON.stringify([scope, targets, aggregation, normalization, region]));
 
   useEffect(() => { void summary.run(base); }, [base, summary.run]);
   useEffect(() => {

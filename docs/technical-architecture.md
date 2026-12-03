@@ -30,7 +30,7 @@ flowchart TD
     API --> UI["工作台、点位详情、光谱数值与 CSV"]
 ```
 
-`app.py` 负责接口和任务编排；`registration.py`、`integration.py`、`lattice.py`、`cropped.py`、`estimation.py`、`ome_tiff.py`、`heatmap.py`、`tiles.py` 与 `spectra.py` 承担计算与读取。SQLite 保存项目、上传及人工标注等状态；项目目录保存报告、图像缓存和可选 `spectra-source.json`。
+`app.py` 负责接口和任务编排；`registration.py`、`integration.py`、`lattice.py`、`ome_tiff.py`、`heatmap.py`、`tiles.py` 与 `spectra.py` 承担计算与读取。SQLite 保存项目、上传及人工标注等状态；项目目录保存报告、图像缓存和可选 `spectra-source.json`。
 
 ## 2. 显微图与空间配准
 

@@ -9,9 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .cropped import fit_cropped_regions
-from .lattice import (evaluate_coordinate_model, fit_optical_lattice, match_outline,
-                      optical_pit_candidates, recover_optical_lattice, trace_lattices)
+from .lattice import evaluate_coordinate_model, fit_optical_lattice
 from .registration import (
     Registration,
     RegistrationError,
@@ -23,7 +21,6 @@ from .registration import (
     load_gray,
     marker_registration,
     sift_registration,
-    similarity,
     transform_points,
 )
 
@@ -926,8 +923,7 @@ def _estimate_lattice_phase(after: Path, original: np.ndarray, raster: np.ndarra
 def _detect_burn_pits(after: Path, after_points: np.ndarray, raster: np.ndarray,
                       spot_sizes: np.ndarray, world_to_after: np.ndarray,
                       primary_raster: int | None = None,
-                      prepared_response: dict[str, Any] | None = None,
-                      raster_ids: list[int] | None = None) -> dict[str, Any]:
+                      prepared_response: dict[str, Any] | None = None) -> dict[str, Any]:
     """Confirm SBD grid nodes against square-hole contrast in after-microscopy.
 
     This follows the useful part of SpaceM's workflow without importing its
@@ -963,8 +959,7 @@ def _detect_burn_pits(after: Path, after_points: np.ndarray, raster: np.ndarray,
         else:
             primary_raster = 0
     primary_raster = int(primary_raster)
-    candidate_mask = in_image & (np.isin(raster_values, raster_ids) if raster_ids is not None else
-                                 raster_values == primary_raster)
+    candidate_mask = in_image & (raster_values == primary_raster)
     candidate_indices = np.flatnonzero(candidate_mask)
     scores = np.full(len(after_points), np.nan, dtype=np.float32)
     offsets = np.full((len(after_points), 2), np.nan, dtype=np.float32)
@@ -1241,146 +1236,6 @@ def _board_to_microscopy(board: Path, after: Path, world_to_board: np.ndarray,
     return min(candidates, key=lambda candidate: candidate[0])[1]
 
 
-def _partial_board_to_microscopy(board: Path, after: Path, sbd: dict[str, Any],
-                                 progress: Callable[[str], None] | None = None,
-                                 ) -> tuple[Registration | None, dict[str, Any] | None, dict[str, Any]]:
-    """Find an identifiable visible subset without requiring whole-raster coverage.
-
-    Marker centres estimate scale and a possible field of view. They do not
-    establish spot IDs: a cropped lattice must have a unique SBD outline match
-    across translations, directions and rasters, followed by held-out geometry.
-    """
-    board_image, board_scale = load_gray(board)
-    after_image, after_scale = load_gray(after)
-    source_markers = detect_markers(board_image, damaged=True)
-    target_markers = detect_markers(after_image)
-    details: dict[str, Any] = {"mode": "partial_overlap", "observed_node_count": 0,
-                               "identity_resolved": False, "attempts": []}
-    if len(source_markers) < 2 or len(target_markers) < 2:
-        details["reason"] = "局部配准缺少可用于估计尺度的定位标记"
-        return None, None, details
-    world_to_board = np.asarray(sbd["world_to_board"], dtype=float)
-    width, height = dimensions(after)
-    seeds: list[tuple[int, float, np.ndarray, np.ndarray, np.ndarray, bool]] = []
-    # Limit texture false positives before the quadratic pair enumeration.
-    for pair in combinations(source_markers[:12], 2):
-        source = np.asarray([item["centre"] for item in pair]) / board_scale
-        source_size = np.mean([np.sqrt(cv2.contourArea(item["corners"].astype(np.float32)))
-                               for item in pair]) / board_scale
-        for target_pair in combinations(target_markers[:8], 2):
-            target = np.asarray([item["centre"] for item in target_pair]) / after_scale
-            target_size = np.mean([np.sqrt(cv2.contourArea(item["corners"].astype(np.float32)))
-                                   for item in target_pair]) / after_scale
-            for reverse in (False, True):
-                for reflect in (False, True):
-                    reflection = np.diag([-1.0 if reflect else 1.0, 1.0, 1.0])
-                    try:
-                        matrix = similarity(transform_points(reflection, source),
-                                            target[::-1] if reverse else target) @ reflection
-                    except RegistrationError:
-                        continue
-                    magnification = np.linalg.norm(matrix[:2, 0])
-                    # Marker size and marker separation provide independent scale checks.
-                    if not .8 <= magnification * source_size / max(target_size, 1e-9) <= 1.25:
-                        continue
-                    mapped = transform_points(matrix @ world_to_board, sbd["world"])
-                    inside = (np.isfinite(mapped).all(axis=1) & (mapped[:, 0] >= 0) &
-                              (mapped[:, 0] < width) & (mapped[:, 1] >= 0) & (mapped[:, 1] < height))
-                    if inside.sum() < 120:
-                        continue
-                    _, _, pitch = _spot_geometry(sbd["spot_sizes"], matrix @ world_to_board)
-                    seeds.append((int(inside.sum()), pitch, matrix,
-                                  transform_points(np.linalg.inv(world_to_board), source),
-                                  target[::-1] if reverse else target, reflect))
-    seeds.sort(key=lambda item: item[0], reverse=True)
-    tested_pitches: list[float] = []
-    prepared_by_pitch: dict[float, dict[str, Any]] = {}
-    for _, pitch, matrix, _, _, _ in seeds:
-        if any(abs(pitch / tested - 1) < .10 for tested in tested_pitches):
-            continue
-        if len(tested_pitches) >= 3:
-            break
-        tested_pitches.append(pitch)
-        if progress:
-            progress("识别局部弹坑网格并搜索 SBD 采样区域")
-        prepared = _prepare_burn_pit_response(after, pitch)
-        prepared_by_pitch[pitch] = prepared
-        recovered = recover_optical_lattice(prepared["image"], prepared["scale"], pitch)
-        points, indices, topology = recovered
-        details["observed_node_count"] = max(details["observed_node_count"], len(points))
-        if len(points) < 120 or topology.get("cycle_conflicts", 1):
-            continue
-        matches = []
-        for raster_id in np.unique(sbd["raster"]):
-            alignment = match_outline(indices, sbd["original"][sbd["raster"] == raster_id], allow_partial=True)
-            if alignment is not None:
-                matches.append((int(raster_id), alignment))
-        matches.sort(key=lambda item: item[1]["overlap"], reverse=True)
-        details["attempts"].append({"pitch_px": float(pitch), "node_count": len(points),
-                                    "rasters": [{"raster": key, **value} for key, value in matches]})
-        if not matches:
-            continue
-        primary, alignment = matches[0]
-        required_margin = max(8, len(points) * .0005)
-        if (alignment["overlap_fraction"] < .97 or not alignment["orientation_resolved"] or
-                (len(matches) > 1 and alignment["overlap"] - matches[1][1]["overlap"] < required_margin)):
-            continue
-        typical_size, _, _ = _spot_geometry(sbd["spot_sizes"], matrix @ world_to_board)
-        lattice = fit_optical_lattice(
-            prepared["image"], prepared["scale"], pitch, sbd["original"], sbd["raster"], sbd["world"],
-            matrix @ world_to_board, primary, typical_size, allow_partial=True, recovered=recovered,
-        )
-        if lattice is None:
-            continue
-        lattice["response_bundle"] = prepared
-        lattice["primary_raster"] = primary
-        lattice["seed_name"] = "局部弹坑网格；跨区域、方向和整数偏移验证唯一对应关系"
-        lattice["partial_overlap"] = True
-        lattice["direction_validation"]["evidence"] = "unique partial SBD outline including translation and raster checks"
-        details["identity_resolved"] = True
-        lattice["partial_registration"] = details
-        registration = Registration("board_to_after", matrix.tolist(), "passed",
-                                    "marker scale seed + unique partial optical lattice",
-                                    {"threshold": "partial_lattice", "identity_resolved": True}, [])
-        return registration, lattice, details
-    # A strip cropped above AND below has no unique row identity. Still align
-    # all complete column spans jointly, and retain the row-anchor uncertainty.
-    grouped_by_pitch: dict[float, list] = {}
-    for _, pitch, matrix, marker_world, marker_after, reflected in seeds:
-        if reflected or not prepared_by_pitch:
-            continue
-        tested = min(prepared_by_pitch, key=lambda value: abs(value / pitch - 1))
-        if abs(tested / pitch - 1) >= .10:
-            continue
-        prepared = prepared_by_pitch[tested]
-        if tested not in grouped_by_pitch:
-            grouped_by_pitch[tested] = trace_lattices(optical_pit_candidates(
-                prepared["image"], prepared["scale"], tested), tested)
-        typical_size, _, _ = _spot_geometry(sbd["spot_sizes"], matrix @ world_to_board)
-        lattice = fit_cropped_regions(
-            grouped_by_pitch[tested], sbd["original"], sbd["raster"], sbd["world"], matrix @ world_to_board,
-            marker_world, marker_after, tested, typical_size, (width, height),
-        )
-        if lattice is None:
-            continue
-        details["region_assignment_resolved"] = True
-        details["regions"] = lattice["regions"]
-        details["reason"] = lattice["identity_validation"]["reason"]
-        lattice["partial_registration"] = details
-        lattice["response_bundle"] = prepared
-        registration = Registration("board_to_after", matrix.tolist(), "warning",
-                                    "joint cropped-region alignment; row IDs provisional",
-                                    {"threshold": "partial_lattice", "identity_resolved": False}, [])
-        return registration, lattice, details
-    details["reason"] = (
-        f"已识别 {details['observed_node_count']} 个局部弹坑节点，但无法唯一确定其在 SBD 中的区域、方向和行列偏移；"
-        "需要可对应到 SBD 板图的定位信息或带有采样边界的更大视野"
-        if details["observed_node_count"] >= 120 else
-        "未找到能通过拓扑和几何验证的局部弹坑网格"
-    )
-    return None, None, details
-
-
 def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path: Path | None,
                           board_candidates: list[Path], heatmaps: list[Path],
                           after_to_pre: list[list[float]],
@@ -1424,17 +1279,11 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     direct_board = embedded_matrix is not None or not heatmaps
     best: dict[str, Any] | None = None
     attempts: list[dict[str, Any]] = []
-    partial_lattice: dict[str, Any] | None = None
     # Embedded optical images already carry World2Px. They provide the
     # geometric reference for three-file imports; ion heat maps are optional.
     if direct_board:
         heatmaps = []
-        try:
-            board_after = _board_to_microscopy(board, after, world_to_board, world, raster, sbd["spot_sizes"])
-        except RegistrationError:
-            board_after, partial_lattice, partial_details = _partial_board_to_microscopy(board, after, sbd, progress)
-            if board_after is None:
-                return {**_unavailable(partial_details["reason"]), "partial_registration": partial_details}, None
+        board_after = _board_to_microscopy(board, after, world_to_board, world, raster, sbd["spot_sizes"])
         best = {"path": str(board.resolve()), "filename": board.name,
                 "board_to_heat": {"matrix": np.eye(3).tolist(), "method": "SBD optical reference"},
                 "consistency": _affine_consistency(original, transform_points(world_to_board, world), raster)}
@@ -1490,15 +1339,11 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     base_world_to_after /= base_world_to_after[2, 2]
     base_after_points = transform_points(base_world_to_after, world)
     primary_raster_hint = int(np.bincount(raster.astype(np.int64)).argmax()) if raster.size else 0
-    if partial_lattice is not None:
-        primary_raster_hint = int(partial_lattice["primary_raster"])
     typical_size, _, expected_pitch = _spot_geometry(sbd["spot_sizes"], base_world_to_after)
     if progress:
-        progress("验证局部弹坑对应关系" if partial_lattice is not None else
-                 "从全幅清晰弹坑恢复行列、方向和稀疏采集轮廓")
-    prepared_response = (partial_lattice["response_bundle"] if partial_lattice is not None else
-                         _prepare_burn_pit_response(after, expected_pitch))
-    lattice = partial_lattice if partial_lattice is not None else fit_optical_lattice(
+        progress("从全幅清晰弹坑恢复行列、方向和稀疏采集轮廓")
+    prepared_response = _prepare_burn_pit_response(after, expected_pitch)
+    lattice = fit_optical_lattice(
         np.asarray(prepared_response["image"], dtype=np.uint8), float(prepared_response["scale"]), expected_pitch,
         original, raster, world, base_world_to_after, primary_raster_hint, typical_size,
     )
@@ -1515,9 +1360,7 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
         model = lattice.get("coordinate_model")
         if isinstance(model, dict):
             degree = int(model.get("degree", 1))
-            version = ("sbd-cropped-regions-v1" if lattice.get("regional_only") else
-                       "sbd-partial-lattice-v1" if partial_lattice is not None else "sbd-optical-lattice-v2")
-            model["calibration_version"] = f"{version}-degree{degree}"
+            model["calibration_version"] = f"sbd-optical-lattice-v2-degree{degree}"
             model["calibration_status"] = "calibrated_candidate"
     lattice_correction = np.asarray(lattice["matrix"], dtype=float)
     heat_to_after_matrix = lattice_correction @ base_heat_to_after
@@ -1573,7 +1416,6 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     detection = _detect_burn_pits(
         after, after_points, raster, sbd["spot_sizes"], detection_matrix,
         primary_raster=primary_raster_hint, prepared_response=lattice.get("response_bundle"),
-        raster_ids=lattice.get("mapped_rasters"),
     )
     detected = detection["detected"] & mapped
     primary_raster = int(detection.get("primary_raster", 0))
@@ -1703,24 +1545,13 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     status = "calibrated" if best["consistency"]["global"]["p95_px"] <= 1.0 and \
         coordinate_validation["world_chain_pre_vs_after_px"]["p95_px"] <= 1.0 and geometry_passed and identity_passed else "warning"
     calibration_version = coordinate_model.get("calibration_version") if coordinate_model else "legacy-seed-candidate"
-    scope = "局部" if partial_lattice is not None else "全幅"
-    quality = (f"{scope}网格方向与几何验证通过；统一 coordinate_model degree {coordinate_model.get('degree')} 已启用"
+    quality = (f"全幅网格方向与几何验证通过；统一 coordinate_model degree {coordinate_model.get('degree')} 已启用"
                if status == "calibrated" and coordinate_model else
-               f"坐标链可回算，但{scope}图像身份/几何验证未通过，当前结果需复核")
-    if lattice.get("regional_only"):
-        identity = lattice["identity_validation"]
-        quality = (f"{len(lattice['mapped_rasters'])} 个采样区域的局部网格已配准；"
-                   f"裁切方向绝对行号待复核（约 ±{identity['row_offset_uncertainty_steps']:g} 行），自动取值已禁用")
+               "坐标链可回算，但全幅图像身份/几何验证未通过，当前结果需复核")
     mapping = {
         "available": True,
         "status": status,
-        "identity_validation": lattice.get("identity_validation"),
-        "automatic_values_enabled": not bool(lattice.get("regional_only")),
-        "mapped_rasters": [int(key) for key in np.unique(raster[mapped])],
-        "regions": lattice.get("regions"),
         "quality": quality,
-        "partial_overlap": partial_lattice is not None,
-        "partial_registration": partial_lattice.get("partial_registration") if partial_lattice is not None else None,
         "calibration_version": calibration_version,
         "coordinate_model": coordinate_model,
         "direction_validation": direction_validation,

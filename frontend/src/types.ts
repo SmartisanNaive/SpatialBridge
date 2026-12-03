@@ -56,14 +56,6 @@ export type MaldiData = {
   value_fields?: Array<{key: string; label: string; min: number; max: number; mean: number; index?: number}>;
   reason?: string;
 };
-export type SpatialMappingEstimation = {
-  enabled: boolean;
-  row_offset_steps: number;
-  cropped_axis: 'original_x' | 'original_y';
-  max_completion_steps: number;
-  completed_spot_count: number;
-  method: string;
-};
 export type SpatialMapping = {
   available: boolean;
   status: string;
@@ -71,10 +63,6 @@ export type SpatialMapping = {
   alignment_reference?: 'sbd_board' | 'heatmap';
   quality?: string;
   primary_raster?: number;
-  mapped_rasters?: number[];
-  automatic_values_enabled?: boolean;
-  estimation?: SpatialMappingEstimation;
-  identity_validation?: {resolved?: boolean; region_assignment_resolved?: boolean; cropped_axis?: 'original_x' | 'original_y'; row_offset_uncertainty_steps?: number; reason?: string};
   coordinate_convention?: {point_order?: string; image_array_order?: string; homogeneous?: string; pixel_origin?: string};
   coordinate_validation?: {world_chain_pre_vs_after_px?: {median_px?: number; p95_px?: number; p99_px?: number}; roundtrip_px?: Record<string, {median_px?: number; p95_px?: number; p99_px?: number; valid_count?: number}>};
   coordinate_model?: CoordinateModel | null;
@@ -197,22 +185,17 @@ export type SpotRow = {
   mapped: boolean;
   detected: boolean;
   calibration_version?: string | null;
-  identity_estimated?: boolean;
-  geometry_estimated?: boolean;
-  row_offset_steps?: number;
   hit_mode?: string;
   footprint_distance_px?: number;
   footprint_hit?: boolean;
   pit_score?: number | null;
   pit_offset_px?: number | null;
   value?: number | null;
-  original_value?: number | null;
-  manual_value?: boolean;
   field_key?: string | null;
   field_label?: string | null;
   normalizations?: Array<{key: string; label: string; value: number | null}>;
 };
-export type GridPoint = {spot_id: number; raster: number; x: number; y: number; pre_x?: number; pre_y?: number; after_x?: number | null; after_y?: number | null; original_x?: number | null; original_y?: number | null; world_x?: number | null; world_y?: number | null; mapped?: boolean; calibration_version?: string | null; identity_estimated?: boolean; geometry_estimated?: boolean; row_offset_steps?: number; detected: boolean};
+export type GridPoint = {spot_id: number; raster: number; x: number; y: number; pre_x?: number; pre_y?: number; after_x?: number | null; after_y?: number | null; original_x?: number | null; original_y?: number | null; world_x?: number | null; world_y?: number | null; mapped?: boolean; calibration_version?: string | null; detected: boolean};
 export type SpotOverlayResponse = {items: GridPoint[]; total: number; detected_total: number; returned: number; sampled: boolean; primary_raster?: number | null; calibration_version?: string | null};
 export type NearestSpot = SpotRow & {found: boolean; distance_px?: number; reason?: string};
 export type HeatmapInfo = {available: boolean; filename?: string; label?: string; mirrored?: boolean; rotation_degrees?: number; inliers?: number; error_p95_px?: number; warning?: string};

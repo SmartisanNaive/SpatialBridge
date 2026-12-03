@@ -31,11 +31,11 @@ SpatialBridge links laser sampling positions in microscopy images to SCiLS SBD s
 
 ## Features
 
-- **Image and fiducial registration**: fits a pre/post microscopy homography from eight square-hole corners inside two fiducials and checks the cross-modal chain with the SBD slide image, heat map texture, and `OriginalCoordinates`; supports partial SBD grids, cropped regions, and row-offset adjustments.
+- **Image and fiducial registration**: fits a pre/post microscopy homography from eight square-hole corners inside two fiducials and checks the cross-modal chain with the SBD slide image, heat map texture, and `OriginalCoordinates`.
 - **Burn-pit lattice detection**: recovers a regular lattice from clear regions, compares affine, degree-2, and degree-3 polynomial models on a spatial hold-out set, and reports regional errors and the valid domain.
 - **Large-image viewing and spot spectra**: supports PNG as well as multi-channel OME-TIFF / LUT TIFF import with channel selection; OpenSeadragon tiles with pre/post and swipe views; and click-to-read centroid spectra with pagination, intensity sorting, and CSV export.
 - **SBD extraction and ion heat maps**: inspect saved mean spectra or query spots by ID, extract 1–32 m/z targets (ppm/Da windows, sum/max aggregation, saved regions, normalization factors), export full CSVs, and apply an extracted channel onto the canvas as an ion heat map.
-- **Heat map image overlay and spot editing**: align existing heat map images (with rotation/mirror detection) onto spots, and edit or reset spot intensities inline with CSV export.
+- **Heat map image overlay**: aligns existing heat map images (with rotation/mirror detection) onto spots.
 - **Large uploads and desktop/container packaging**: preserves full SBDs via 16 MiB chunks, SHA-256 checks, and resumable transfers; ships as Windows / macOS desktop installers, a single-port local server, or a Docker Compose image.
 
 ![Workbench swipe comparison](docs/images/workbench-swipe.png)
