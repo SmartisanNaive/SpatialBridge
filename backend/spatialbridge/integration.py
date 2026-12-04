@@ -20,6 +20,8 @@ from .registration import (
     extract_heat_text,
     load_gray,
     marker_registration,
+    scaled_matrix,
+    select_two_markers,
     sift_registration,
     transform_points,
 )
@@ -641,6 +643,18 @@ def _clear_lattice_geometry(image: np.ndarray, scale: float, expected_pitch: flo
     if int(finite.sum()) < 24:
         return None
 
+    # This legacy anchor assumes Original x points up and Original y points
+    # right. A structurally resolved rotation/reflection must not be overwritten
+    # by that fixed orientation. The general phase search handles other cases.
+    design_original = np.c_[original_values[finite], np.ones(int(finite.sum()))]
+    expected_vectors = np.linalg.lstsq(design_original, points[finite], rcond=None)[0][:2]
+    directions = np.array([[0.0, -1.0], [1.0, 0.0]])
+    agreement = np.sum(expected_vectors * directions, axis=1) / np.maximum(
+        np.linalg.norm(expected_vectors, axis=1), 1e-9,
+    )
+    if not np.all(agreement > .8):
+        return None
+
     x_values = np.unique(original_values[finite, 0])
     y_values = np.unique(original_values[finite, 1])
     if not x_values.size or not y_values.size:
@@ -1204,13 +1218,30 @@ def _board_to_microscopy(board: Path, after: Path, world_to_board: np.ndarray,
                          spot_sizes: np.ndarray) -> Registration:
     """Use SBD's optical reference, without requiring an ion heat map.
 
-    A board can contain several acquisition regions and more than two markers.
-    Only accept a pair that places the primary SBD region inside the microscopy
-    image with corner residuals below two acquisition pitches. Full lattice
+    Shared optical structure can resolve the region, rotation and reflection
+    independently of square-corner precision. Otherwise retain the strict
+    corner fit for scans without distinctive shared texture. Full lattice
     identity and geometry validation still follows this initial alignment.
     """
-    image, _ = load_gray(board)
+    from .structural_registration import structural_marker_registration
+
+    image, board_scale = load_gray(board)
     markers = detect_markers(image)
+    after_image, after_scale = load_gray(after)
+    target_markers = select_two_markers(detect_markers(after_image), after.name)
+    structural = structural_marker_registration(
+        image, after_image, markers, target_markers,
+        transform_points(world_to_board, world) * board_scale, raster,
+    )
+    if structural is not None:
+        matrix_small, metric = structural
+        matrix = scaled_matrix(matrix_small, board_scale, after_scale)
+        width, height = dimensions(board)
+        bounds = transform_points(matrix, np.array([[0, 0], [width, 0], [width, height], [0, height]]))
+        return Registration("board_to_after", matrix.tolist(), "passed",
+                            "marker hypotheses + shared optical structure", metric,
+                            [float(bounds[:, 0].min()), float(bounds[:, 1].min()),
+                             float(bounds[:, 0].max()), float(bounds[:, 1].max())])
     primary = int(np.bincount(raster.astype(np.int64)).argmax())
     points = transform_points(world_to_board, world[raster == primary])
     width, height = dimensions(after)
@@ -1338,7 +1369,9 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     base_world_to_after = base_heat_to_after @ world_to_heat
     base_world_to_after /= base_world_to_after[2, 2]
     base_after_points = transform_points(base_world_to_after, world)
-    primary_raster_hint = int(np.bincount(raster.astype(np.int64)).argmax()) if raster.size else 0
+    primary_raster_hint = int(heat_to_after_independent.metric.get(
+        "primary_raster", int(np.bincount(raster.astype(np.int64)).argmax()) if raster.size else 0,
+    ))
     typical_size, _, expected_pitch = _spot_geometry(sbd["spot_sizes"], base_world_to_after)
     if progress:
         progress("从全幅清晰弹坑恢复行列、方向和稀疏采集轮廓")
