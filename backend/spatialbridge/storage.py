@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import threading
@@ -150,6 +151,42 @@ class Store:
         with self._lock:
             self.db.execute("UPDATE projects SET status=?, payload=? WHERE id=?", (status, json.dumps(payload), project_id))
             self.db.commit()
+
+    def replace_report(self, project_id: str, expected: dict[str, Any], report: dict[str, Any]) -> bool:
+        """Publish a recalculation only if its input report is still current."""
+        with self._lock:
+            row = self.db.execute(
+                "SELECT status, payload FROM projects WHERE id=? AND deleted_at IS NULL", (project_id,),
+            ).fetchone()
+            if row is None or row["status"] != "ready":
+                return False
+            payload = json.loads(row["payload"] or "{}")
+            if payload.get("report") != expected:
+                return False
+            destination = self.data_dir / "projects" / project_id / "report.json"
+            temporary = destination.with_name(f".report-{uuid.uuid4().hex}.tmp")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            previous_bytes = destination.read_bytes() if destination.exists() else None
+            replaced = False
+            try:
+                temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                payload["report"] = report
+                self.db.execute("UPDATE projects SET payload=? WHERE id=?", (json.dumps(payload), project_id))
+                os.replace(temporary, destination)
+                replaced = True
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                if replaced:
+                    if previous_bytes is None:
+                        destination.unlink(missing_ok=True)
+                    else:
+                        temporary.write_bytes(previous_bytes)
+                        os.replace(temporary, destination)
+                raise
+            finally:
+                temporary.unlink(missing_ok=True)
+            return True
 
     def get_project(self, project_id: str, include_deleted: bool = False) -> dict[str, Any] | None:
         query = "SELECT * FROM projects WHERE id=?" if include_deleted else "SELECT * FROM projects WHERE id=? AND deleted_at IS NULL"

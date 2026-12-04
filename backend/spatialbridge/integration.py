@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from io import BytesIO
+import hashlib
 from itertools import combinations
+import json
 from pathlib import Path
 from typing import Any, Callable
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .lattice import evaluate_coordinate_model, fit_optical_lattice
 from .registration import (
@@ -1208,6 +1210,50 @@ def _write_lattice_validation_artifacts(project_dir: Path, preview_image: np.nda
     return [str(validation_path.relative_to(project_dir))]
 
 
+def _write_registration_review(project_dir: Path, prepared: dict[str, Any], world: np.ndarray,
+                               review: dict[str, Any]) -> list[str]:
+    """Compare candidate acquisition boundaries in identical optical windows."""
+    candidates = review["candidates"]
+    revision_data = [{"id": item["id"], "matrix": np.round(item["world_to_after"], 5).tolist()}
+                     for item in candidates]
+    review["revision"] = hashlib.sha256(json.dumps(revision_data, sort_keys=True).encode()).hexdigest()[:20]
+    scale = float(prepared["scale"])
+    image = np.asarray(prepared["image"], dtype=np.uint8)
+    reference = transform_points(np.asarray(candidates[0]["world_to_after"]), world) * scale
+    minimum, maximum = reference.min(axis=0), reference.max(axis=0)
+    windows = np.array([[minimum[0], minimum[1]], [maximum[0], minimum[1]],
+                        [minimum[0], maximum[1]], [maximum[0], maximum[1]]])
+    artifact_dir = project_dir / "validation"
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    artifacts = []
+    for candidate in candidates:
+        matrix = np.asarray(candidate["world_to_after"], dtype=float)
+        points = transform_points(matrix, world) * scale
+        hull = cv2.convexHull(points.astype(np.float32)).reshape(-1, 2)
+        page = Image.new("RGB", (1536, 452), "white")
+        draw = ImageDraw.Draw(page)
+        draw.text((12, 10), f"Signs {candidate['signs']} | integer offset {candidate['offset']}", fill="black")
+        for index, centre in enumerate(windows):
+            left, top = np.rint(centre - 96).astype(int)
+            crop = Image.fromarray(image).crop((left, top, left + 192, top + 192)).convert("RGB")
+            crop_draw = ImageDraw.Draw(crop)
+            outline = [tuple(point) for point in hull - [left, top]]
+            crop_draw.line(outline + [outline[0]], fill="black", width=3)
+            crop_draw.line(outline + [outline[0]], fill="white", width=1)
+            local = points - [left, top]
+            visible = local[(local[:, 0] >= 0) & (local[:, 0] < 192) &
+                            (local[:, 1] >= 0) & (local[:, 1] < 192)]
+            for x, y in visible:
+                crop_draw.ellipse((x-1.5, y-1.5, x+1.5, y+1.5), outline="white", width=1)
+            page.paste(crop.resize((384, 384), Image.Resampling.NEAREST), (index * 384, 40))
+        ImageDraw.Draw(page).text((12, 433), "Same four image windows; outlines show candidate acquisition boundaries.", fill="black")
+        relative = f"validation/registration-{review['revision']}-{candidate['id']}.jpg"
+        page.save(project_dir / relative, quality=90)
+        candidate["preview"] = relative
+        artifacts.append(relative)
+    return artifacts
+
+
 def _unavailable(reason: str) -> dict[str, Any]:
     return {"available": False, "status": "unavailable", "reason": reason, "mapped_spot_count": 0,
             "detected_pit_count": 0, "candidate_count": 0}
@@ -1270,7 +1316,8 @@ def _board_to_microscopy(board: Path, after: Path, world_to_board: np.ndarray,
 def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path: Path | None,
                           board_candidates: list[Path], heatmaps: list[Path],
                           after_to_pre: list[list[float]],
-                          progress: Callable[[str], None] | None = None) -> tuple[dict[str, Any], list[str] | None]:
+                          progress: Callable[[str], None] | None = None, *,
+                          registration_choice: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str] | None]:
     """Build SBD → optical board → microscopy, optionally via a heat map."""
     if maldi_path is None:
         return _unavailable("未找到 MALDI-数据/*.sbd"), None
@@ -1376,10 +1423,15 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     if progress:
         progress("从全幅清晰弹坑恢复行列、方向和稀疏采集轮廓")
     prepared_response = _prepare_burn_pit_response(after, expected_pitch)
+    lattice_diagnostics: dict[str, Any] = {}
     lattice = fit_optical_lattice(
         np.asarray(prepared_response["image"], dtype=np.uint8), float(prepared_response["scale"]), expected_pitch,
         original, raster, world, base_world_to_after, primary_raster_hint, typical_size,
+        seed_direction_resolved="structural_correlation" in heat_to_after_independent.metric,
+        selected_candidate=registration_choice, diagnostics=lattice_diagnostics,
     )
+    if registration_choice is not None and not lattice_diagnostics.get("registration_review", {}).get("selected_id"):
+        raise ValueError("当前图像没有可确认的配准候选，请重新处理项目")
     if lattice is None:
         # Keep the previous seed-phase result as a clearly marked compatibility
         # candidate for projects whose image has no recoverable connected grid.
@@ -1388,6 +1440,7 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
             after, original, raster, base_after_points, sbd["spot_sizes"], base_world_to_after,
             primary_raster_hint, world,
         )
+        lattice.update(lattice_diagnostics)
     else:
         lattice["response_bundle"] = prepared_response
         model = lattice.get("coordinate_model")
@@ -1510,6 +1563,12 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
             coordinate_model, typical_size, lattice,
         ))
 
+    registration_review = lattice.get("registration_review")
+    if registration_review:
+        lattice_artifacts.extend(_write_registration_review(
+            project_dir, prepared_response, world[raster == primary_raster_hint], registration_review,
+        ))
+
     pit_detection_metrics = {key: value for key, value in detection.items()
                              if key not in {"detected", "scores", "offsets", "offset_distance", "refined_after"}}
     spot_size_world = np.asarray(detection.get("spot_size_world", typical_size), dtype=float)
@@ -1573,6 +1632,7 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
                            not (optical_validation.get("geometry") or {}).get("folding_rejected") and
                            not (optical_validation.get("geometry") or {}).get("boundary_rejected"))
     identity_passed = bool(direction_validation.get("resolved", False) and
+                           direction_validation.get("integer_offset_resolved", False) and
                            (lattice.get("outline_alignment") or {}).get("overlap_fraction", 0) >= .97 and
                            (lattice.get("topology") or {}).get("cycle_conflicts", 1) == 0)
     status = "calibrated" if best["consistency"]["global"]["p95_px"] <= 1.0 and \
@@ -1589,6 +1649,7 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
         "coordinate_model": coordinate_model,
         "direction_validation": direction_validation,
         "geometry_validation": optical_validation,
+        **({"registration_review": registration_review} if registration_review else {}),
         "primary_raster": primary_raster,
         "coordinate_convention": coordinate_validation["coordinate_convention"],
         "coordinate_validation": coordinate_validation,

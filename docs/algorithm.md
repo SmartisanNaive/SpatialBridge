@@ -21,12 +21,20 @@ SpatialBridge 读取 SBD 的逐点坐标和 normalization 值，建立 `SBD worl
 灼烧坑检测借鉴 [SpaceM](https://github.com/alexandrovteam/SpaceM) 的“清晰区域先拟合规则晶格”思路：
 
 1. 从右下等清晰区域恢复整幅相邻行列。
-2. 用 SBD 的非对称稀疏采集轮廓校验镜像方向与整数偏移。
+2. 分别校验网格方向和整数行列偏移：非对称采集轮廓可提供两类证据；独立共同结构配准仅提供方向证据，不用于确定绝对行列。最佳整数偏移与次优偏移必须有足够的匹配节点差距。
 3. 比较仿射、二阶和三阶归一化平滑模型，以空间分块留出集选择最低阶合格模型。
 
 当前参考数据选择 `sbd-optical-lattice-v2-degree2`。局部频带/对比响应只负责确认节点，不会逐点移动或重新编号。
 
 `coordinate_model` 是当前权威坐标，旧 `matrices` 字段仅作为兼容近似。公开点位保留 SBD 理论网格坐标，20 × 20 μm 方框四角由同一模型生成，因此相邻方框共享边界。
+
+### 配准候选复核
+
+当长方形或重复采集区域存在对称方向、相邻整数偏移等歧义时，报告保留 `warning`，并在 `registration_review` 中提供最多 12 个候选。每个候选记录稳定 ID、方向、整数偏移、轮廓匹配率及相同四个图像窗口的预览；候选数超过展示上限时明确提示截断。无法从预览判断时可暂不选择，规则网格本身可能没有足以确定绝对行列的特征。
+
+工作台首次遇到未解决的候选版本会弹出选择框，不默认选中第一项；之后也可从配准报告打开。确认时提交 `candidate_id` 和 `revision`，后端核对当前候选并在单任务队列中重算。新点位缓存、验证图和报告在独立目录生成，成功后检查原报告仍为当前版本再保存；失败时保留原结果，过期或重复请求返回 409。
+
+方向、整数偏移和几何验证分别展示。人工选择记录为 `selected_id` 及方向证据中的 `user-confirmed`，几何留出集、分区误差和折叠检查仍独立执行；几何验证失败时继续保持警告。用户确认记录其选择，绝对点位身份仍需结合可辨认的边界、缺口或采集记录判断。
 
 ## 热图
 
@@ -67,6 +75,8 @@ SpatialBridge 读取 SBD 的逐点坐标和 normalization 值，建立 `SBD worl
 | `validation/lattice_fixed_regions.jpg` | 五个固定区域放大复核 |
 | `validation/lattice_validation.json` | 方向、留出集和分区误差报告 |
 | `validation/pre_after_overlay.png` | 前后叠加预览 |
+| `validation/registration-<revision>-<candidate>.jpg` | 方向与整数偏移候选的对照预览 |
+| `validation/registration-run-<id>/` | 确认候选后独立生成的点位缓存和验证文件，当前路径以报告为准 |
 
 导入项目时会在项目缓存目录生成 256×256 多级图像瓦片金字塔。浏览时按需读取源瓦片并缓存配准后的结果瓦片；安装 `--extra tiles`（pyvips）可加速生成金字塔。
 
@@ -99,6 +109,7 @@ SpatialBridge 读取 SBD 的逐点坐标和 normalization 值，建立 `SBD worl
 | `GET /api/projects/{id}/spectra/spots/{spot_id}` | 精确单点质心光谱 |
 | `POST /api/projects/{id}/spectra/ions` | 全局分箱多目标离子强度；参数见 [SBD 文档](sbd-spectra-reader.md#接口) |
 | `GET /api/projects/{id}/report` | 处理报告 |
+| `POST /api/projects/{id}/registration-choice` | 提交 `{candidate_id, revision}`，重算并返回更新后的项目；候选版本过期或重算中返回 409 |
 | `GET /api/projects/{id}/spots` | 分页/抽样点 |
 | `GET /api/projects/{id}/spots/overlay` | 画布所需的全部点、四类坐标及确认状态 |
 | `GET /api/projects/{id}/spots/nearest` | 20 μm 足迹命中和最近 SBD 点 |

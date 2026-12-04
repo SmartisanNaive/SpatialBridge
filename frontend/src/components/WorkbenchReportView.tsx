@@ -1,4 +1,5 @@
-import {Collapse, Typography} from 'antd';
+import {Button, Collapse, Typography} from 'antd';
+import {RegistrationReviewStatus} from './RegistrationReviewDialog';
 import {CheckCircleFilled, SettingOutlined} from '@ant-design/icons';
 import {apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
@@ -14,6 +15,7 @@ export function WorkbenchReportView({
   mapping,
   mappingSuccess,
   autoPitTotal,
+  onReviewRegistration,
 }: {
   projectId: string;
   report: Report;
@@ -23,6 +25,7 @@ export function WorkbenchReportView({
   mapping?: SpatialMapping;
   mappingSuccess: boolean;
   autoPitTotal: number;
+  onReviewRegistration: () => void;
 }) {
   const {t, language} = useI18n();
   const chainP95 = mapping?.coordinate_validation?.world_chain_pre_vs_after_px?.p95_px;
@@ -51,6 +54,11 @@ export function WorkbenchReportView({
           </span>
         </div>
       </div>
+
+      {mapping?.registration_review && <section>
+        <RegistrationReviewStatus review={mapping.registration_review} />
+        <Button onClick={onReviewRegistration}>{t.registrationReview.open}</Button>
+      </section>}
 
       <div className="report-metrics wb-report-metrics">
         <div>

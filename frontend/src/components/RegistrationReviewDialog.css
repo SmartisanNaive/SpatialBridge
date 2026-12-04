@@ -1,0 +1,48 @@
+.registration-review-status {
+  display: flex;
+  gap: 8px 20px;
+  margin-block: 12px;
+}
+
+.registration-review-evidence {
+  color: var(--text-secondary, #63716b);
+}
+
+.registration-review-candidates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+  margin-block: 16px;
+}
+
+.registration-review-candidate {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dbe3df;
+  border-radius: 6px;
+}
+
+.registration-review-candidate.is-selected {
+  border-color: #2d6a5b;
+}
+
+.registration-review-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-block: 8px;
+  font-size: 12px;
+}
+
+.registration-review-candidate img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 640px) {
+  .registration-review-candidates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

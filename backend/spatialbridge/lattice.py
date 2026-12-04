@@ -8,10 +8,14 @@ an acquisition-outline check.
 """
 
 from collections import deque
+import hashlib
+import json
 from typing import Any
 
 import cv2
 import numpy as np
+
+from .registration import transform_points
 
 
 TERMS_BY_DEGREE: dict[int, list[str]] = {
@@ -91,8 +95,15 @@ def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndar
     }
 
 
-def match_outline(indices: np.ndarray, original: np.ndarray) -> dict[str, Any] | None:
-    """Align the recovered lattice to the complete sparse SBD outline."""
+def match_outline(indices: np.ndarray, original: np.ndarray,
+                  predicted_original: np.ndarray | None = None) -> dict[str, Any] | None:
+    """Check direction and integer translation as separate identity questions.
+
+    A trusted optical seed can distinguish mirrored rectangular outlines. Its
+    translation is deliberately ignored: coarse optical alignment cannot prove
+    an absolute row number in a periodic lattice. Competing integer offsets
+    must still be separated by independent acquisition-outline evidence.
+    """
     original_values = np.asarray(original, dtype=np.int32)
     lattice_values = np.asarray(indices, dtype=np.int32)
     if original_values.ndim != 2 or lattice_values.ndim != 2 or not len(original_values) or not len(lattice_values):
@@ -104,6 +115,19 @@ def match_outline(indices: np.ndarray, original: np.ndarray) -> dict[str, Any] |
     mask = np.zeros(tuple(shape.tolist()), np.float32)
     mask[tuple((original_values - origin).T)] = 1
     hypotheses: list[dict[str, Any]] = []
+    unique_count = len(np.unique(lattice_values, axis=0))
+    required_margin = max(8, unique_count * .0005)
+    prior_signs = None
+    if predicted_original is not None:
+        predicted = np.asarray(predicted_original, dtype=float)
+        if predicted.shape == lattice_values.shape and np.isfinite(predicted).all():
+            design = np.c_[lattice_values, np.ones(len(lattice_values))]
+            coefficients, _, rank, _ = np.linalg.lstsq(design, predicted, rcond=None)
+            slopes = coefficients[:2]
+            diagonal = np.diag(slopes)
+            if (rank == 3 and np.all((np.abs(diagonal) > .7) & (np.abs(diagonal) < 1.3))
+                    and np.max(np.abs(slopes - np.diag(diagonal))) < .15):
+                prior_signs = np.sign(diagonal).astype(int).tolist()
     for signs in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
         oriented = lattice_values * np.asarray(signs, dtype=np.int32)
         minimum = oriented.min(axis=0)
@@ -113,24 +137,54 @@ def match_outline(indices: np.ndarray, original: np.ndarray) -> dict[str, Any] |
         observed = np.zeros(tuple(observed_shape.tolist()), np.float32)
         observed[tuple((oriented - minimum).T)] = 1
         padding = np.maximum(15, shape - observed_shape + 15)
+        if np.prod((observed_shape + padding * 2).astype(np.int64)) > 20_000_000:
+            continue
         observed = np.pad(observed, tuple((int(p), int(p)) for p in padding))
-        scores = cv2.matchTemplate(observed, mask, cv2.TM_CCORR)
+        # Round the convolution to actual node counts before comparing peaks.
+        scores = np.rint(cv2.matchTemplate(observed, mask, cv2.TM_CCORR)).astype(np.int32)
         best_position = np.array(np.unravel_index(int(scores.argmax()), scores.shape))
         offset = origin - (best_position - padding + minimum)
+        overlap = int(scores[tuple(best_position)])
+        scores[tuple(best_position)] = -1
+        second = int(scores.max())
+        competitive = np.argwhere(scores > overlap - required_margin)
+        alternatives = origin - (competitive - padding + minimum)
+        offsets = np.vstack([offset, alternatives])
+        ranked = np.argsort(-scores[tuple(competitive.T)], kind="stable")[:11] if len(competitive) else []
+        offset_candidates = [{"offset": offset.astype(int).tolist(), "overlap": overlap}]
+        offset_candidates.extend({"offset": alternatives[index].tolist(),
+                                  "overlap": int(scores[tuple(competitive[index])])} for index in ranked)
         hypotheses.append({"signs": list(signs), "offset": offset.astype(int).tolist(),
-                           "overlap": int(round(float(scores[tuple(best_position)])))})
+                           "overlap": overlap, "integer_offset_margin_nodes": overlap - second,
+                           "integer_offset_resolved": bool(overlap - second >= required_margin),
+                           "competitive_offset_count": len(offsets), "offset_candidates": offset_candidates,
+                           "offset_bounds": [offsets.min(axis=0).tolist(), offsets.max(axis=0).tolist()]})
     if not hypotheses:
         return None
     hypotheses.sort(key=lambda item: item["overlap"], reverse=True)
     best = hypotheses[0]
     second_overlap = hypotheses[1]["overlap"] if len(hypotheses) > 1 else 0
-    unique_count = len(np.unique(lattice_values, axis=0))
     margin = int(best["overlap"] - second_overlap)
+    resolved = margin >= required_margin
+    evidence = "sparse acquisition outline"
+    prior_conflict = False
+    if prior_signs is not None:
+        prior = next((item for item in hypotheses if item["signs"] == prior_signs), None)
+        if prior is not None and best["overlap"] - prior["overlap"] < required_margin:
+            best = prior
+            resolved = True
+            evidence = "shared optical structure direction + acquisition outline"
+        else:
+            resolved = False
+            prior_conflict = True
     return {**best,
             "hypotheses": hypotheses,
             "overlap_fraction": float(best["overlap"] / max(unique_count, 1)),
             "orientation_margin_nodes": margin,
-            "orientation_resolved": bool(margin >= max(8, unique_count * .0005)),
+            "orientation_resolved": bool(resolved),
+            "direction_evidence": evidence,
+            "optical_prior_used": prior_signs is not None,
+            "optical_prior_conflict": prior_conflict,
             "sparse_outline_preserved": True}
 
 
@@ -342,8 +396,12 @@ def _serializable_model(model: dict[str, Any], domain: np.ndarray, pitch: float,
 def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
                         original: np.ndarray, raster: np.ndarray, world: np.ndarray,
                         base_matrix: np.ndarray, primary_raster: int,
-                        spot_size_world: np.ndarray | None = None) -> dict[str, Any] | None:
-    """Recover the full grid and choose a validated global coordinate model."""
+                        spot_size_world: np.ndarray | None = None, *,
+                        seed_direction_resolved: bool = False,
+                        selected_candidate: dict[str, Any] | None = None,
+                        diagnostics: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Recover geometry while keeping direction and absolute indexing distinct."""
+    details = diagnostics if diagnostics is not None else {}
     raster_values = np.asarray(raster, dtype=np.int32).reshape(-1)
     original_values = np.asarray(original, dtype=float)
     world_values = np.asarray(world, dtype=float)
@@ -372,9 +430,67 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     minimum_nodes = max(120, int(len(original_primary) * .25))
     if len(optical_points) < minimum_nodes or topology.get("cycle_conflicts", 1):
         return None
-    alignment = match_outline(optical_indices, original_primary)
-    if alignment is None or alignment["overlap_fraction"] < .97 or not alignment["orientation_resolved"]:
+    predicted_original = None
+    if seed_direction_resolved:
+        original_to_image = np.linalg.lstsq(
+            np.c_[original_primary, np.ones(len(original_primary))],
+            transform_points(base_matrix, world_primary), rcond=None,
+        )[0].T
+        original_to_image = np.vstack([original_to_image, [0.0, 0.0, 1.0]])
+        if np.isfinite(original_to_image).all() and abs(np.linalg.det(original_to_image)) > 1e-9:
+            predicted_original = transform_points(np.linalg.inv(original_to_image), optical_points)
+    alignment = match_outline(optical_indices, original_primary, predicted_original)
+    if alignment is None or alignment["overlap_fraction"] < .97:
         return None
+    direction = {
+        "resolved": bool(alignment["orientation_resolved"]), "signs": alignment["signs"],
+        "integer_offset": alignment["offset"], "margin_nodes": alignment["orientation_margin_nodes"],
+        "integer_offset_resolved": bool(alignment["integer_offset_resolved"]),
+        "integer_offset_margin_nodes": alignment["integer_offset_margin_nodes"],
+        "offset_bounds": alignment["offset_bounds"], "evidence": alignment["direction_evidence"],
+    }
+    eligible = ([alignment] if direction["resolved"] else
+                [item for item in alignment["hypotheses"] if item["overlap"] >= alignment["overlap"] - max(8, len(optical_points) * .0005)])
+    candidates = []
+    # Interleave directions so a repeated rectangle cannot fill every slot
+    # with offsets from just one mirror hypothesis.
+    for index in range(12):
+        for hypothesis in eligible:
+            if index >= len(hypothesis["offset_candidates"]):
+                continue
+            item = hypothesis["offset_candidates"][index]
+            identity = {"signs": hypothesis["signs"], "offset": item["offset"]}
+            candidate_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
+            candidates.append({"id": candidate_id, **identity,
+                               "overlap_fraction": item["overlap"] / len(optical_points)})
+    total = sum(item["competitive_offset_count"] for item in eligible)
+    candidates = candidates[:12]
+    if selected_candidate is not None:
+        chosen = next((item for item in candidates if item["id"] == selected_candidate.get("id")), None)
+        if chosen is None:
+            raise ValueError("配准候选已变化，请重新打开候选预览")
+        alignment = {**alignment, "signs": chosen["signs"], "offset": chosen["offset"],
+                     "overlap_fraction": chosen["overlap_fraction"]}
+        direction.update({"resolved": True, "signs": chosen["signs"], "integer_offset": chosen["offset"],
+                          "integer_offset_resolved": True, "evidence": "user-confirmed candidate; geometry validated separately"})
+    details.update({"direction_validation": direction, "outline_alignment": alignment, "topology": topology})
+    if total > 1 or not direction["resolved"]:
+        for candidate in candidates:
+            candidate_indices = optical_indices * np.asarray(candidate["signs"]) + np.asarray(candidate["offset"])
+            # Preview geometry is fitted to observed image points; candidate
+            # IDs continue to refer to original SBD acquisition coordinates.
+            original_to_world = np.linalg.lstsq(
+                np.c_[original_primary, np.ones(len(original_primary))], world_primary, rcond=None,
+            )[0]
+            candidate_world = np.c_[candidate_indices, np.ones(len(candidate_indices))] @ original_to_world
+            coefficients = np.linalg.lstsq(np.c_[candidate_world, np.ones(len(candidate_world))], optical_points, rcond=None)[0]
+            candidate["world_to_after"] = np.vstack([coefficients.T, [0.0, 0.0, 1.0]]).tolist()
+        details["registration_review"] = {
+            "candidates": candidates, "direction_resolved": direction["resolved"],
+            "integer_offset_resolved": direction["integer_offset_resolved"],
+            "geometry_passed": False, "truncated": total > len(candidates),
+            **({"selected_id": selected_candidate["id"]} if selected_candidate is not None else {}),
+        }
     indexed = optical_indices * np.asarray(alignment["signs"], dtype=float) + np.asarray(alignment["offset"], dtype=float)
     original_lookup: dict[tuple[int, int], int] = {}
     for index, value in enumerate(np.rint(original_primary).astype(np.int64)):
@@ -414,6 +530,11 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
                                       "train_count": int((~holdout).sum()), "regional": region,
                                       "max_regional_p95_px": float(max((item["p95_px"] for item in region), default=float("nan"))),
                                   }, "health": health})
+    details["optical_validation"] = {
+        "passed": False,
+        "candidates": [{"degree": item["degree"], "validation": item["validation"], "health": item["health"]}
+                       for item in candidate_results],
+    }
     passing = [item for item in candidate_results if item["validation"]["p95_px"] <= pitch * .25 and
                item["validation"]["median_px"] <= pitch * .12 and
                item["validation"]["max_regional_p95_px"] <= pitch * .35 and
@@ -478,7 +599,10 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     topology = {**topology, "matched_count": int(len(matched_world)),
                 "unmatched_optical_count": int(len(optical_points) - len(matched_world)),
                 "sbd_primary_count": int(len(original_primary))}
+    if "registration_review" in details:
+        details["registration_review"]["geometry_passed"] = True
     return {
+        **details,
         "matrix": correction,
         "applied": True,
         "method": "connected optical lattice + sparse SBD outline + validated normalized polynomial",
@@ -494,13 +618,7 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
         "world_to_original": world_to_original.tolist(),
         "coordinate_model": coordinate_model,
         "coordinate_model_points": all_after,
-        "direction_validation": {
-            "resolved": bool(alignment["orientation_resolved"]),
-            "signs": alignment["signs"],
-            "integer_offset": alignment["offset"],
-            "margin_nodes": alignment["orientation_margin_nodes"],
-            "evidence": "SBD sparse staircase outline matched against full optical lattice",
-        },
+        "direction_validation": direction,
         "per_spot_movement": "disabled; centres and all 20 μm footprint corners use one coordinate model",
         "response_role": "only confirms nodes; it does not re-index or move individual SBD spots",
         "coordinate_order": "xy",

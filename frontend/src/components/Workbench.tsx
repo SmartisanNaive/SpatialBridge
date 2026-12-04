@@ -77,6 +77,7 @@ import {SpectraPanel} from './SpectraPanel';
 import {SpectrumDock, type IonTargetSpec} from './SpectrumDock';
 import {SpotSpectrum} from './SpotSpectrum';
 import {WorkbenchReportView} from './WorkbenchReportView';
+import {RegistrationReviewDialog} from './RegistrationReviewDialog';
 import ScrubField from './ScrubField';
 import {
   buildIonHeatmapColors,
@@ -121,8 +122,9 @@ export function ToolButton({
   );
 }
 
-export function Workbench({project, onHome}: {project: Project; onHome: () => void}) {
+export function Workbench({project, onHome, onUpdated}: {project: Project; onHome: () => void; onUpdated: (project: Project) => void}) {
   const {t, language, toggleLanguage} = useI18n();
+  const [registrationReviewRequest, setRegistrationReviewRequest] = useState(0);
   const [layer, setLayer] = useState<ViewLayer>('pre');
   const [viewport, setViewport] = useState<Viewport>({});
   const [pixelsPerImagePixel, setPixelsPerImagePixel] = useState(0);
@@ -723,6 +725,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
   return (
     <>
       {holder}
+      {mapping?.registration_review && <RegistrationReviewDialog projectId={project.id} review={mapping.registration_review} openRequest={registrationReviewRequest} onUpdated={onUpdated} />}
       <div className={`workspace-app redesigned-workspace${reducedMotion ? ' motion-reduced' : ''}`}>
         <AppHeader
           className="app-header--workbench"
@@ -1233,6 +1236,7 @@ export function Workbench({project, onHome}: {project: Project; onHome: () => vo
                   mapping={mapping}
                   mappingSuccess={mappingSuccess}
                   autoPitTotal={autoPitTotal}
+                  onReviewRegistration={() => setRegistrationReviewRequest((value) => value + 1)}
                 />
               )}
 

@@ -56,7 +56,34 @@ export type MaldiData = {
   value_fields?: Array<{key: string; label: string; min: number; max: number; mean: number; index?: number}>;
   reason?: string;
 };
+export type RegistrationCandidate = {
+  id: string;
+  signs: [number, number];
+  offset: [number, number];
+  overlap_fraction: number;
+  preview: string;
+};
+export type RegistrationReview = {
+  revision: string;
+  candidates: RegistrationCandidate[];
+  selected_id?: string;
+  direction_resolved: boolean;
+  integer_offset_resolved: boolean;
+  geometry_passed: boolean;
+  truncated: boolean;
+};
+export type DirectionValidation = {
+  resolved?: boolean;
+  signs?: [number, number];
+  integer_offset?: [number, number];
+  margin_nodes?: number;
+  integer_offset_resolved?: boolean;
+  integer_offset_margin_nodes?: number;
+  offset_bounds?: [[number, number], [number, number]];
+  evidence?: string;
+};
 export type SpatialMapping = {
+  registration_review?: RegistrationReview;
   available: boolean;
   status: string;
   reason?: string;
@@ -67,7 +94,7 @@ export type SpatialMapping = {
   coordinate_validation?: {world_chain_pre_vs_after_px?: {median_px?: number; p95_px?: number; p99_px?: number}; roundtrip_px?: Record<string, {median_px?: number; p95_px?: number; p99_px?: number; valid_count?: number}>};
   coordinate_model?: CoordinateModel | null;
   calibration_version?: string;
-  direction_validation?: {resolved?: boolean; signs?: [number, number]; integer_offset?: [number, number]; margin_nodes?: number};
+  direction_validation?: DirectionValidation;
   geometry_validation?: {selected_degree?: number; passed?: boolean; final_fit?: {median_px?: number; p95_px?: number; p99_px?: number}; geometry?: {folding_rejected?: boolean; boundary_rejected?: boolean}};
   matrix_roles?: Record<string, string>;
   matrices?: {world_to_pre?: number[][]; after_to_pre?: number[][]; world_to_after?: number[][]; heat_to_pre?: number[][]};
@@ -87,7 +114,7 @@ export type SpatialMapping = {
       lattice_vectors_after_px?: Array<[number, number]>;
       expected_grid_pitch_px?: number;
       confidence?: number;
-      direction_validation?: {resolved?: boolean; signs?: [number, number]; integer_offset?: [number, number]; margin_nodes?: number; evidence?: string};
+      direction_validation?: DirectionValidation;
       topology?: {connected_count?: number; matched_count?: number; cycle_conflicts?: number; unmatched_optical_count?: number};
       optical_validation?: {selected_degree?: number; passed?: boolean; holdout_fraction?: number; candidates?: Array<{degree: number; validation?: {median_px?: number; p95_px?: number; max_regional_p95_px?: number}}>; geometry?: {folding_rejected?: boolean; boundary_rejected?: boolean}};
     };

@@ -156,6 +156,30 @@ export interface Translations {
     btnReprocess: string;
     interruptedTag: string;
   };
+  registrationReview: {
+    title: string;
+    open: string;
+    guidance: string;
+    evidence: string;
+    directionResolved: string;
+    directionPending: string;
+    offsetResolved: string;
+    offsetPending: string;
+    geometryPassed: string;
+    geometryFailed: string;
+    userConfirmed: string;
+    truncated: string;
+    empty: string;
+    later: string;
+    confirm: string;
+    saving: string;
+    stale: string;
+    reload: string;
+    candidate: (index: number) => string;
+    signs: (x: number, y: number) => string;
+    offset: (x: number, y: number) => string;
+    overlap: (value: string) => string;
+  };
   workbench: {
     viewMode: string;
     modeSingle: string;

@@ -219,6 +219,10 @@ function RedesignedApp() {
     navigateProject(item.id);
   };
   const openProject = (item: Project) => { setActiveProject(null); navigateProject(item.id); };
+  const handleUpdatedProject = (item: Project) => {
+    setActiveProject((current) => current?.id === item.id ? item : current);
+    setProjects((items) => items.map((existing) => existing.id === item.id ? item : existing));
+  };
 
   const routeLoading = (
     <div className="route-loading" role="status" aria-busy="true" aria-label={t.main.loadingProject}>
@@ -240,7 +244,9 @@ function RedesignedApp() {
   } else if (activeProject.status !== 'ready') {
     content = <ProcessingScreen project={activeProject} onHome={navigateHome} connectionError={connectionError || undefined} />;
   } else {
-    content = <Suspense fallback={routeLoading}><Workbench project={activeProject} onHome={navigateHome} /></Suspense>;
+    const review = activeProject.report?.spatial_mapping?.registration_review;
+    const workbenchKey = JSON.stringify([activeProject.id, review?.revision, review?.selected_id]);
+    content = <Suspense fallback={routeLoading}><Workbench key={workbenchKey} project={activeProject} onHome={navigateHome} onUpdated={handleUpdatedProject} /></Suspense>;
   }
   return <AnimatePresence initial={false} mode="wait"><motion.div key={screenTransitionKey(route, activeProject, projectLoading)} className="screen-transition" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: routeMotionDuration}}>{content}</motion.div></AnimatePresence>;
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import csv
 import errno
 import hashlib
@@ -28,6 +29,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from .heatmap import SAMPLING_VERSION, HeatmapRegistrationError, crop_board_reference, match_heatmap, sample_spot_colours
+from .integration import build_spatial_mapping
 from .lattice import evaluate_coordinate_model
 from .ome_tiff import (
     TiffConversionError,
@@ -80,6 +82,11 @@ class IonRequest(BaseModel):
     region: str | None = None
 
 
+class RegistrationChoiceRequest(BaseModel):
+    candidate_id: str = Field(min_length=1, max_length=64)
+    revision: str = Field(min_length=1, max_length=64)
+
+
 class ViewRequest(BaseModel):
     viewport: dict
     settings: dict[str, Any] = Field(default_factory=dict)
@@ -98,8 +105,9 @@ def create_app(
     store = Store(data_dir)
     processing_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spatialbridge-worker")
     assembly_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spatialbridge-upload")
-    background_tasks: set[asyncio.Task[None]] = set()
+    background_tasks: set[asyncio.Task[Any]] = set()
     upload_locks: dict[str, asyncio.Lock] = {}
+    registration_locks: dict[str, asyncio.Lock] = {}
     preview_lock = threading.Lock()
     heatmap_lock = threading.Lock()
     pyramid_lock = threading.Lock()
@@ -736,6 +744,110 @@ def create_app(
         if not result or result["status"] != "ready":
             raise HTTPException(404, "Registration report not available")
         return result["report"]
+
+    @app.post("/api/projects/{project_id}/registration-choice")
+    async def registration_choice(project_id: str, request: RegistrationChoiceRequest) -> dict:
+        lock = registration_locks.setdefault(project_id, asyncio.Lock())
+        if lock.locked():
+            raise HTTPException(409, "配准候选正在重新计算，请稍后刷新项目")
+
+        await lock.acquire()
+
+        async def apply() -> dict:
+            try:
+                def execute() -> dict:
+                    project = store.get_project(project_id)
+                    if project is None:
+                        raise HTTPException(404, "Project not found")
+                    if project["status"] != "ready":
+                        raise HTTPException(409, "项目尚未完成处理")
+                    previous = project.get("report") or {}
+                    mapping = previous.get("spatial_mapping") or {}
+                    review = mapping.get("registration_review") or {}
+                    if review.get("revision") != request.revision:
+                        raise HTTPException(409, "配准候选已更新，请刷新项目后重新选择")
+                    candidate = next((item for item in review.get("candidates", [])
+                                      if item.get("id") == request.candidate_id), None)
+                    if candidate is None:
+                        raise HTTPException(400, "只能选择当前项目提供的配准候选")
+                    sources = {item["key"]: item for item in previous.get("sources", [])}
+                    registration = next((item for item in previous.get("registrations", [])
+                                         if item.get("source_key") == "after"), None)
+                    sbd_value = (previous.get("maldi_data") or {}).get("path")
+                    if not all(key in sources for key in ("pre", "after")) or not registration or not sbd_value:
+                        raise HTTPException(400, "项目缺少重新配准所需的来源记录")
+                    pre = resolve_project_file(sources["pre"]["path"], project_id)
+                    after = resolve_project_file(sources["after"]["path"], project_id)
+                    sbd = resolve_project_file(sbd_value, project_id)
+                    board = mapping.get("board") or {}
+                    heatmap = mapping.get("heatmap") or {}
+                    boards = ([resolve_project_file(board["path"], project_id)]
+                              if board.get("origin") == "provided" and board.get("path") else [])
+                    heatmaps = ([resolve_project_file(heatmap["path"], project_id)]
+                                if mapping.get("alignment_reference") == "heatmap" and heatmap.get("path") else [])
+                    if not all(path.is_file() for path in [pre, after, sbd, *boards, *heatmaps]):
+                        raise HTTPException(400, "项目来源文件已不存在，请重新关联或导入")
+                    project_dir = data_dir / "projects" / project_id
+                    run_dir = project_dir / "validation" / f"registration-run-{uuid.uuid4().hex}"
+                    run_dir.mkdir(parents=True)
+                    published = False
+                    try:
+                        updated_mapping, artifacts = build_spatial_mapping(
+                            run_dir, pre, after, sbd, boards, heatmaps, registration["matrix"],
+                            registration_choice=candidate,
+                        )
+                        updated_review = updated_mapping.get("registration_review") or {}
+                        if not updated_mapping.get("available") or updated_review.get("selected_id") != request.candidate_id:
+                            raise HTTPException(409, "当前图像不能确认该候选，请刷新项目后重新选择")
+                        if updated_review.get("revision") != review.get("source_revision", request.revision):
+                            raise HTTPException(409, "配准候选已变化，请重新处理项目并查看最新预览")
+                        updated_review["source_revision"] = updated_review["revision"]
+                        updated_review["revision"] = uuid.uuid4().hex
+                        prefix = run_dir.relative_to(project_dir).as_posix()
+                        updated_mapping["spot_cache"] = prefix + "/" + updated_mapping["spot_cache"]
+                        for item in updated_review.get("candidates", []):
+                            item["preview"] = prefix + "/" + item["preview"]
+                        updated = copy.deepcopy(previous)
+                        updated["spatial_mapping"] = updated_mapping
+                        # The report viewer selects the first matching artifact.
+                        # Replace recalculated diagnostics while preserving the
+                        # pre/after registration preview and unrelated outputs.
+                        replaced_names = {Path(artifact).name for artifact in artifacts or []}
+                        updated["validation_artifacts"] = [
+                            artifact for artifact in previous.get("validation_artifacts", [])
+                            if Path(artifact).name not in replaced_names
+                            and not Path(artifact).name.startswith("registration-")
+                        ] + [prefix + "/" + artifact for artifact in artifacts or []]
+                        updated = portable_report(updated)
+                        if not store.replace_report(project_id, previous, updated):
+                            raise HTTPException(409, "项目已被修改或删除，请刷新后重新选择")
+                        published = True
+                        old_cache = mapping.get("spot_cache")
+                        if old_cache:
+                            with spot_arrays_lock:
+                                spot_arrays_cache.pop(str((project_dir / old_cache).resolve()), None)
+                        return store.get_project(project_id) or {}
+                    except ValueError as error:
+                        raise HTTPException(409, str(error)) from error
+                    except HTTPException:
+                        raise
+                    except Exception as error:
+                        logger.exception("Registration choice failed: %s", project_id)
+                        raise HTTPException(500, "重新配准失败，原结果已保留") from error
+                    finally:
+                        if not published:
+                            shutil.rmtree(run_dir, ignore_errors=True)
+
+                return await asyncio.get_running_loop().run_in_executor(processing_pool, execute)
+            finally:
+                lock.release()
+
+        # A closed browser request must not release the per-project lock while
+        # its worker still computes or writes the result.
+        task = asyncio.create_task(apply())
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
+        return await asyncio.shield(task)
 
     @app.put("/api/projects/{project_id}/view")
     def save_view(project_id: str, request: ViewRequest) -> dict:
