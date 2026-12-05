@@ -134,6 +134,11 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
   const [gridSampled, setGridSampled] = useState(false);
   const [autoPitTotal, setAutoPitTotal] = useState(0);
   const [selectedSpot, setSelectedSpot] = useState<NearestSpot | null>(null);
+  const [selectedSpotPeak, setSelectedSpotPeak] = useState<{mz: number; intensity: number} | null>(null);
+
+  useEffect(() => {
+    setSelectedSpotPeak(null);
+  }, [selectedSpot, project.id]);
   const [spotLoading, setSpotLoading] = useState(false);
   const [manualPoints, setManualPoints] = useState<ManualPoint[]>([]);
 
@@ -622,6 +627,10 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
 
   if (!report || !preSource || !afterSource) return <>{holder}<div className="canvas-empty"><TranslatedText text={t.workbench.noRegData} /></div></>;
 
+  const selectedSpotDefaultValue = selectedSpot && showIonHeatmap && ionBuilt &&
+    selectedSpot.raster === (mapping?.primary_raster ?? 0)
+    ? ionBuilt.values.get(selectedSpot.spot_id) ?? selectedSpot.value
+    : selectedSpot?.value;
   const activeSource = currentLayer === 'after' ? afterSource : preSource;
   const activeRegistration = report.registrations.find((item) => item.source_key === currentLayer) ?? report.registrations[0];
   if (!activeRegistration) return <>{holder}<div className="canvas-empty"><TranslatedText text={t.workbench.noAvailableRegData} /></div></>;
@@ -1563,12 +1572,13 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                 <motion.div className="spot-inspector" initial={{opacity: 0, x: 8}} animate={{opacity: 1, x: 0}} transition={{duration: reducedMotion ? 0 : .18}}>
                   <div className="spot-hero">
                     <span className="spot-id">SPOT #{selectedSpot.spot_id}</span>
-                    <strong>{spotNumber(selectedSpot.value, 3)}</strong>
+                    <strong aria-live="polite">{spotNumber(selectedSpotPeak?.intensity ?? selectedSpotDefaultValue, 3)}</strong>
                   </div>
                   <SpotSpectrum
                     key={`${project.id}:${selectedSpot.spot_id}`}
                     projectId={project.id}
                     spotId={selectedSpot.spot_id}
+                    onPeakChange={setSelectedSpotPeak}
                     onOpenData={() => openBottomPanel('table')}
                   />
                   {showIonHeatmap && ionBuilt && activeIonChannel && (

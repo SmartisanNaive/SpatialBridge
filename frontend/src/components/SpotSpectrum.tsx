@@ -11,10 +11,12 @@ type Spectrum = {spot_id: number; mz: number[]; intensities: number[]};
 export function SpotSpectrum({
   projectId,
   spotId,
+  onPeakChange,
   onOpenData,
 }: {
   projectId: string;
   spotId: number;
+  onPeakChange: (peak: {mz: number; intensity: number} | null) => void;
   onOpenData: () => void;
 }) {
   const {language} = useI18n();
@@ -36,6 +38,10 @@ export function SpotSpectrum({
       .catch((error) => { if (!controller.signal.aborted) setState({error, loading: false}); });
     return () => controller.abort();
   }, [projectId, spotId, revision]);
+
+  useEffect(() => {
+    onPeakChange(selectedPeak);
+  }, [selectedPeak, onPeakChange]);
 
   const data = state.data;
   const topPeaks = useMemo(
