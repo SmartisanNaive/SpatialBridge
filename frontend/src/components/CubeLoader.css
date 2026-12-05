@@ -103,6 +103,9 @@
 }
 
 .cube-loader__timer {
+  flex: 0 0 auto;
+  min-width: calc(12ch + 16px);
+  text-align: center;
   padding: 3px 8px;
   border-radius: 6px;
   color: #436e60;

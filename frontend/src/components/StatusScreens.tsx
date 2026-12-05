@@ -236,20 +236,19 @@ export function ProcessingScreen({project, onHome, connectionError}: {project: P
                 );
               })}
             </div>
-
-            {connectionError && (
-              <Alert
-                className="processing-connection-alert"
-                type="warning"
-                showIcon
-                message={<TranslatedText text={t.processing.disconnectedTitle} />}
-                description={<TranslatedText text={t.processing.disconnectedDesc} />}
-              />
-            )}
           </div>
         </section>
 
         <section className="processing-canvas-area" aria-label={t.processing.previewTitle}>
+          {connectionError && (
+            <Alert
+              className="processing-connection-alert"
+              type="warning"
+              showIcon
+              message={<TranslatedText text={t.processing.disconnectedTitle} />}
+              description={<TranslatedText text={t.processing.disconnectedDesc} />}
+            />
+          )}
           <div className="processing-canvas-viewport">
             {previewUrl ? (
               <PixelatedCanvas

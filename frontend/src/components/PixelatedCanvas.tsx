@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import './PixelatedCanvas.css';
 
 export interface PixelatedCanvasDimensions {
@@ -346,7 +346,8 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
     rafRef.current = requestAnimationFrame(step);
   };
 
-  useEffect(() => {
+  // Commit cached-image resizing and the first new frame before the browser paints.
+  useLayoutEffect(() => {
     stopLoop();
     setFallbackSrc(null);
 
@@ -413,6 +414,7 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
       // Avoid clearing and re-sampling when container height shifts slightly without changing rendered dimensions.
       if (sampleKeyRef.current === nextSampleKey && samplesRef.current.length > 0) {
         setReady(true);
+        if (pointerRef.current.active || pointerRef.current.activity > 0.002) wakeLoop();
         return;
       }
 
@@ -570,7 +572,7 @@ export const PixelatedCanvas: React.FC<PixelatedCanvasProps> = ({
       if (canvas) {
         if (canvas.width !== targetW) canvas.width = targetW;
         if (canvas.height !== targetH) canvas.height = targetH;
-        drawFrame(performance.now(), true);
+        if (drawFrame(performance.now())) wakeLoop();
       }
 
       setReady(true);
