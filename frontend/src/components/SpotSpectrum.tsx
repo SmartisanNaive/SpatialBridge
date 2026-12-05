@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Alert, Button, Space, Spin, Table} from 'antd';
+import {Alert, Button, InputNumber, Space, Spin, Table} from 'antd';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
 import {detectTopPeaks, formatMz} from '../spectrumUtils';
@@ -22,6 +22,9 @@ export function SpotSpectrum({
   const [revision, setRevision] = useState(0);
   const [selectedPeak, setSelectedPeak] = useState<{mz: number; intensity: number} | null>(null);
   const [showTable, setShowTable] = useState(false);
+  const [searchMz, setSearchMz] = useState<number | null>(null);
+  const [searchTolerance, setSearchTolerance] = useState<number | null>(0.1);
+  const [tablePage, setTablePage] = useState(1);
   const [state, setState] = useState<{data?: Spectrum; error?: unknown; loading: boolean}>({loading: true});
 
   useEffect(() => {
@@ -39,6 +42,20 @@ export function SpotSpectrum({
     () => (data?.mz.length ? detectTopPeaks(data.mz, data.intensities, 5, 0.8) : []),
     [data],
   );
+
+  const tableRows = useMemo(() => {
+    if (!data) return [];
+    const tolerance = searchTolerance ?? 0.1;
+    return data.mz.flatMap((mz, index) => (
+      searchMz === null || (mz >= searchMz - tolerance && mz <= searchMz + tolerance)
+        ? [{index, mz, intensity: data.intensities[index]}]
+        : []
+    ));
+  }, [data, searchMz, searchTolerance]);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [data, searchMz, searchTolerance]);
 
   const exportCsv = () => {
     if (!data) return;
@@ -116,7 +133,7 @@ export function SpotSpectrum({
 
           <div className="flex items-center justify-between gap-2">
             <Button size="small" onClick={() => setShowTable((v) => !v)}>
-              {showTable ? text('收起明细表', 'Hide table') : text('查看峰值表', 'Peak table')}
+              {showTable ? text('收起峰值检索', 'Hide peak search') : text('检索峰值', 'Search peaks')}
             </Button>
             <div className="flex items-center gap-1">
               <Button size="small" onClick={exportCsv}>{text('导出 CSV', 'CSV')}</Button>
@@ -127,16 +144,52 @@ export function SpotSpectrum({
           </div>
 
           {showTable && (
-            <Table
-              size="small"
-              rowKey="index"
-              dataSource={data.mz.map((mz, index) => ({index, mz, intensity: data.intensities[index]}))}
-              pagination={{defaultPageSize: 8, showSizeChanger: false, simple: true, size: 'small'}}
-              columns={[
-                {title: 'm/z', dataIndex: 'mz', render: (value: number) => <span title={String(value)}>{value.toFixed(6)}</span>},
-                {title: text('强度', 'Intensity'), dataIndex: 'intensity', sorter: (a, b) => a.intensity - b.intensity},
-              ]}
-            />
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <InputNumber<number>
+                  size="small"
+                  min={0}
+                  value={searchMz}
+                  onChange={setSearchMz}
+                  placeholder={text('输入 m/z', 'Enter m/z')}
+                  aria-label={text('检索 m/z', 'Search m/z')}
+                  style={{flex: '1 1 120px', minWidth: 0}}
+                />
+                <InputNumber<number>
+                  size="small"
+                  min={0}
+                  step={0.01}
+                  value={searchTolerance}
+                  onChange={setSearchTolerance}
+                  onBlur={() => setSearchTolerance((value) => value ?? 0.1)}
+                  addonBefore="±"
+                  addonAfter="Da"
+                  aria-label={text('m/z 检索容差（Da）', 'm/z search tolerance (Da)')}
+                  style={{flex: '1 1 140px', minWidth: 0}}
+                />
+                <Button size="small" disabled={searchMz === null} onClick={() => setSearchMz(null)}>
+                  {text('清除', 'Clear')}
+                </Button>
+              </div>
+              <span className="inspector-meta" role="status" aria-live="polite">
+                {text('匹配', 'Matches')}: {tableRows.length.toLocaleString()} / {data.mz.length.toLocaleString()}
+              </span>
+              <Table
+                size="small"
+                rowKey="index"
+                dataSource={tableRows}
+                locale={{emptyText: text('该范围内没有峰，请调整 m/z 或容差', 'No peaks in this range. Adjust m/z or tolerance.')}}
+                pagination={{current: tablePage, onChange: setTablePage, pageSize: 8, showSizeChanger: false, simple: true, size: 'small'}}
+                columns={[
+                  {title: 'm/z', dataIndex: 'mz', render: (value: number, row) => (
+                    <Button size="small" type="link" style={{padding: 0}} title={String(value)} onClick={() => setSelectedPeak({mz: row.mz, intensity: row.intensity})}>
+                      {value.toFixed(6)}
+                    </Button>
+                  )},
+                  {title: text('强度', 'Intensity'), dataIndex: 'intensity', sorter: (a, b) => a.intensity - b.intensity},
+                ]}
+              />
+            </div>
           )}
         </div>
       )}
