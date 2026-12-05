@@ -34,6 +34,7 @@ export interface SpectrumPlotProps {
   onSelectRange?: (mzMin: number, mzMax: number, binCount: number) => void;
   showTopPeakLabels?: boolean;
   maxTopPeakLabels?: number;
+  interactionHint?: string;
 }
 
 const PAD = {top: 22, right: 16, bottom: 26, left: 52};
@@ -68,6 +69,7 @@ export function SpectrumPlot({
   onSelectRange,
   showTopPeakLabels = true,
   maxTopPeakLabels = 8,
+  interactionHint,
 }: SpectrumPlotProps) {
   const {language} = useI18n();
   const text = (zh: string, en: string) => (language === 'zh' ? zh : en);
@@ -525,9 +527,9 @@ export function SpectrumPlot({
             ) : null}
 
             <div className="spectrum-plot-hint">
-              {interactionMode === 'range'
+              {interactionHint ?? (interactionMode === 'range'
                 ? text('拖拽框选 m/z 区间 · 滚轮缩放', 'Drag to brush m/z range · Wheel to zoom')
-                : text('点击峰值生成热图 · 拖拽平移 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Drag to pan · Shift+Drag range · Wheel zoom')}
+                : text('点击峰值生成热图 · 拖拽平移 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Drag to pan · Shift+Drag range · Wheel zoom'))}
             </div>
           </>
         ) : (

@@ -1,9 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Alert, Button, Space, Spin, Table} from 'antd';
-import {HeatMapOutlined} from '@ant-design/icons';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
-import {formatIntensity} from '../ionHeatmap';
 import {detectTopPeaks, formatMz} from '../spectrumUtils';
 import {SpectrumPlot} from './SpectrumPlot';
 
@@ -13,14 +11,10 @@ type Spectrum = {spot_id: number; mz: number[]; intensities: number[]};
 export function SpotSpectrum({
   projectId,
   spotId,
-  canOverlay = false,
-  onMapPeak,
   onOpenData,
 }: {
   projectId: string;
   spotId: number;
-  canOverlay?: boolean;
-  onMapPeak?: (mz: number) => void;
   onOpenData: () => void;
 }) {
   const {language} = useI18n();
@@ -87,10 +81,10 @@ export function SpotSpectrum({
             height={142}
             interactionMode="peak"
             maxTopPeakLabels={5}
+            interactionHint={text('点击峰值查看强度 · 拖拽平移 · 滚轮缩放', 'Click a peak to view intensity · Drag to pan · Wheel to zoom')}
             activeWindows={selectedPeak ? [{mzMin: selectedPeak.mz - 0.05, mzMax: selectedPeak.mz + 0.05, active: true}] : []}
             onSelectPeak={(mz, intensity) => {
               setSelectedPeak({mz, intensity});
-              if (canOverlay) onMapPeak?.(mz);
             }}
           />
 
@@ -104,9 +98,8 @@ export function SpotSpectrum({
                   className={`spectrum-peak-chip${selectedPeak && Math.abs(selectedPeak.mz - pk.mz) < 1e-4 ? ' is-active' : ''}`}
                   onClick={() => {
                     setSelectedPeak({mz: pk.mz, intensity: pk.intensity});
-                    if (canOverlay) onMapPeak?.(pk.mz);
                   }}
-                  title={text('点击生成此峰全组织热图', 'Click to map this peak across tissue')}
+                  title={text('点击查看此峰强度', 'Click to view this peak’s intensity')}
                 >
                   {formatMz(pk.mz, 4)}
                 </button>
@@ -115,15 +108,9 @@ export function SpotSpectrum({
           )}
 
           {selectedPeak && (
-            <div className="inspector-value is-selected">
-              <span>
-                m/z {formatMz(selectedPeak.mz, 5)} · {formatIntensity(selectedPeak.intensity)}
-              </span>
-              {canOverlay && onMapPeak && (
-                <Button size="small" type="link" icon={<HeatMapOutlined />} style={{height: 'auto', padding: 0}} onClick={() => onMapPeak(selectedPeak.mz)}>
-                  {text('画热图', 'Map')}
-                </Button>
-              )}
+            <div className="inspector-value is-selected" role="status" aria-live="polite">
+              <span>m/z {formatMz(selectedPeak.mz, 5)}</span>
+              <span>{text('强度', 'Intensity')}: {selectedPeak.intensity}</span>
             </div>
           )}
 

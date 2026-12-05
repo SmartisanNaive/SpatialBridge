@@ -1569,8 +1569,6 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                     key={`${project.id}:${selectedSpot.spot_id}`}
                     projectId={project.id}
                     spotId={selectedSpot.spot_id}
-                    canOverlay={maldiAvailable}
-                    onMapPeak={(mz) => void extractIonTargets([{mz: Number(mz.toFixed(6)), tolerance: quickTolerance, unit: quickUnit}], false)}
                     onOpenData={() => openBottomPanel('table')}
                   />
                   {showIonHeatmap && ionBuilt && activeIonChannel && (
