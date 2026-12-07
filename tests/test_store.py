@@ -309,15 +309,23 @@ def test_background_upload_assembly_is_idempotent_and_cleans_chunks(tmp_path, mo
         accepted = client.post(path)
         assert accepted.status_code == 202
         assert accepted.json()["status"] == "assembling"
+        assert "assembly_progress" in accepted.json()
         assert entered.wait(timeout=2)
         repeated = client.post(path)
         assert repeated.status_code == 202
         assert repeated.json()["id"] == upload["id"]
         assert repeated.json()["status"] == "assembling"
+        progress = client.get(f"/api/uploads/{upload['id']}").json()["assembly_progress"]
+        assert progress["total_files"] == 2
+        assert progress["total_bytes"] == 2 * len(content)
+        assert progress["completed_bytes"] == len(content)
+        assert 0 < progress["percent"] < 100
+        assert "采集前.png" in progress["stage"]
         release.set()
 
         current = wait_for_status(client, f"/api/uploads/{upload['id']}", {"completed", "failed"})
         assert current["status"] == "completed", current
+        assert "assembly_progress" not in current
         project_id = current["completed_project_id"]
         project = wait_for_status(client, f"/api/projects/{project_id}", {"ready", "failed"})
         assert project["status"] == "ready", project
@@ -474,3 +482,26 @@ def test_soft_deleted_active_project_is_not_reused(tmp_path):
     assert second["id"] == "second"
     assert [item["id"] for item in store.list_projects()] == ["second"]
     store.close()
+
+
+def test_demo_source_dir_supports_env_override_and_default_reference_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    default_demo = tmp_path / "参考数据"
+    default_demo.mkdir()
+    custom_demo = tmp_path / "custom-demo"
+    custom_demo.mkdir()
+    seen: list[Path] = []
+    monkeypatch.setattr(spatialbridge_app, "build_project", lambda src, _dst, _prog=None, _manifest=None: seen.append(src) or {"sources": []})
+    monkeypatch.delenv("SPATIALBRIDGE_DEMO_DIR", raising=False)
+    with TestClient(create_app(tmp_path / "data-default")) as client:
+        info = client.get("/api/demo").json()
+        assert info["available"] is True
+        started = client.post("/api/demo").json()
+        project = wait_for_status(client, f"/api/projects/{started['id']}", {"ready", "failed"})
+        assert project["status"] == "ready"
+    monkeypatch.setenv("SPATIALBRIDGE_DEMO_DIR", str(custom_demo))
+    with TestClient(create_app(tmp_path / "data-custom")) as client:
+        started = client.post("/api/demo").json()
+        project = wait_for_status(client, f"/api/projects/{started['id']}", {"ready", "failed"})
+        assert project["status"] == "ready"
+    assert seen == [default_demo.resolve(), custom_demo.resolve()]

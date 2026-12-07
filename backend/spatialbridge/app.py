@@ -107,6 +107,8 @@ def create_app(
     assembly_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spatialbridge-upload")
     background_tasks: set[asyncio.Task[Any]] = set()
     upload_locks: dict[str, asyncio.Lock] = {}
+    assembly_progress_lock = threading.Lock()
+    assembly_progress: dict[str, dict[str, Any]] = {}
     registration_locks: dict[str, asyncio.Lock] = {}
     preview_lock = threading.Lock()
     heatmap_lock = threading.Lock()
@@ -156,6 +158,11 @@ def create_app(
         return "文件合并失败，请重试。"
 
     def demo_source_dir() -> Path | None:
+        override = os.environ.get("SPATIALBRIDGE_DEMO_DIR", "").strip()
+        if override:
+            override_path = Path(override).expanduser()
+            if override_path.is_dir():
+                return override_path.resolve()
         candidates = [
             Path.cwd() / "参考数据",
             Path(__file__).resolve().parents[2] / "参考数据",
@@ -315,6 +322,19 @@ def create_app(
             logger.exception("Project processing failed: %s", project_id)
             store.update_project(project_id, "failed", {"error": str(error), "progress": {"stage": "处理失败"}})
 
+    def set_assembly_progress(upload_id: str, **fields: Any) -> None:
+        with assembly_progress_lock:
+            assembly_progress[upload_id] = dict(fields)
+
+    def get_assembly_progress(upload_id: str) -> dict[str, Any] | None:
+        with assembly_progress_lock:
+            value = assembly_progress.get(upload_id)
+            return dict(value) if value is not None else None
+
+    def clear_assembly_progress(upload_id: str) -> None:
+        with assembly_progress_lock:
+            assembly_progress.pop(upload_id, None)
+
     async def finish_upload_assembly(upload_id: str, upload: dict[str, Any]) -> None:
         try:
             manifest = await asyncio.get_running_loop().run_in_executor(
@@ -335,6 +355,8 @@ def create_app(
                 upload_assembly_error(error) if isinstance(error, OSError) else "文件合并失败，请重试。",
             )
             logger.exception("Upload assembly failed for %s", upload_id)
+        finally:
+            clear_assembly_progress(upload_id)
 
     @app.get("/api/projects")
     def projects() -> list[dict]:
@@ -380,10 +402,12 @@ def create_app(
                             "sha256": chunk["sha256"]} for chunk in chunks],
                 "uploaded_size": sum(int(chunk["size"]) for chunk in chunks),
             })
+        progress_info = get_assembly_progress(upload["id"]) if upload["status"] == "assembling" else None
         return {"id": upload["id"], "created_at": upload["created_at"],
                 "project_name": upload.get("project_name"), "status": upload["status"],
                 "completed_project_id": upload.get("completed_project_id"),
-                "error": upload.get("error"), "files": files}
+                "error": upload.get("error"), "files": files,
+                **({"assembly_progress": progress_info} if progress_info is not None else {})}
 
     def validate_upload_specs(request: UploadCreateRequest) -> list[dict[str, Any]]:
         allowed_roles = {"pre", "after", "sbd", "board", "heatmap"}
@@ -528,7 +552,46 @@ def create_app(
     def assemble_upload(upload_id: str, upload: dict[str, Any]) -> list[dict[str, Any]]:
         upload_dir = data_dir / "uploads" / upload_id
         manifest: list[dict[str, Any]] = []
-        for item in upload["files"]:
+        upload_files = upload["files"]
+        total_files = len(upload_files)
+        total_raw_bytes = max(1, sum(max(0, int(item.get("size", 0))) for item in upload_files))
+
+        def validation_weight(item: dict[str, Any]) -> float:
+            size = float(max(1, int(item.get("size", 0))))
+            suffix = Path(item["filename"]).suffix.lower()
+            if item["role"] in {"pre", "after", "heatmap"} and is_tiff_path(Path(item["filename"])):
+                return 3.0 * size
+            if item["role"] == "sbd" and suffix == ".sbdx":
+                return 1.5 * size
+            return 0.25 * size
+
+        file_merge_weights = [float(max(1, int(item.get("size", 0)))) for item in upload_files]
+        file_val_weights = [validation_weight(item) for item in upload_files]
+        total_work = max(1.0, sum(file_merge_weights) + sum(file_val_weights))
+        completed_work = 0.0
+        merged_bytes = 0
+        last_percent = 0
+
+        def report_progress(stage: str, filename: str, completed_files: int, extra_work: float = 0.0) -> None:
+            nonlocal last_percent
+            fraction = min(0.99, max(0.0, (completed_work + extra_work) / total_work))
+            percent = max(last_percent, min(99, int(round(fraction * 100))))
+            last_percent = percent
+            set_assembly_progress(
+                upload_id,
+                stage=stage,
+                current_file=filename,
+                completed_files=completed_files,
+                total_files=total_files,
+                completed_bytes=merged_bytes,
+                total_bytes=total_raw_bytes,
+                percent=percent,
+            )
+
+        for file_index, item in enumerate(upload_files):
+            file_size = max(1, int(item.get("size", 0)))
+            val_weight = file_val_weights[file_index]
+            report_progress(f"正在合并与校验 {item['filename']}", item["filename"], file_index)
             chunks = {int(chunk["chunk_index"]): chunk for chunk in item["chunks"]}
             expected_count = int(item["total_chunks"])
             missing: list[int] = []
@@ -557,6 +620,7 @@ def create_app(
                             raise HTTPException(400, f"文件 {item['filename']} 的分片文件不存在")
                         chunk_digest = hashlib.sha256()
                         chunk_size = 0
+                        since_report = 0
                         with chunk_path.open("rb") as source:
                             while block := source.read(1024 * 1024):
                                 output.write(block)
@@ -564,8 +628,15 @@ def create_app(
                                 chunk_digest.update(block)
                                 chunk_size += len(block)
                                 total += len(block)
+                                merged_bytes += len(block)
+                                completed_work += float(len(block))
+                                since_report += len(block)
+                                if since_report >= 4 * 1024 * 1024:
+                                    since_report = 0
+                                    report_progress(f"正在合并与校验 {item['filename']}", item["filename"], file_index)
                         if chunk_size != int(chunks[index]["size"]) or chunk_digest.hexdigest() != chunks[index]["sha256"]:
                             raise HTTPException(400, f"文件 {item['filename']} 的分片校验失败")
+                        report_progress(f"正在合并与校验 {item['filename']}", item["filename"], file_index)
                 if total != int(item["size"]):
                     raise HTTPException(400, f"文件大小校验失败：{item['filename']}")
                 os.replace(temporary, destination)
@@ -576,6 +647,7 @@ def create_app(
             if item["role"] in {"pre", "after", "board", "heatmap"}:
                 try:
                     if is_tiff_path(destination):
+                        report_progress(f"正在校验并转换 TIFF：{item['filename']}", item["filename"], file_index)
                         validate_tiff(destination)
                         if item["role"] in {"pre", "after", "heatmap"}:
                             converted = destination.with_name(png_filename_for_tiff(destination.name))
@@ -583,13 +655,33 @@ def create_app(
                                 destination,
                                 converted,
                                 channel=item.get("channel"),
+                                progress=lambda frac, fname=item["filename"], fidx=file_index, vw=val_weight: report_progress(
+                                    f"正在校验并转换 TIFF：{fname}", fname, fidx, vw * 0.90 * frac,
+                                ),
                             )
                             with Image.open(converted) as image:
                                 image.verify()
                             destination.unlink()
                             destination = converted
                             total = destination.stat().st_size
-                            digest_hex = file_hash(destination)
+                            png_hash = hashlib.sha256()
+                            hashed = 0
+                            since_hash_report = 0
+                            png_total = max(1, total)
+                            with destination.open("rb") as handle:
+                                while block := handle.read(1024 * 1024):
+                                    png_hash.update(block)
+                                    hashed += len(block)
+                                    since_hash_report += len(block)
+                                    if since_hash_report >= 4 * 1024 * 1024:
+                                        since_hash_report = 0
+                                        report_progress(
+                                            f"正在校验并转换 TIFF：{item['filename']}",
+                                            item["filename"],
+                                            file_index,
+                                            val_weight * (0.90 + 0.10 * (hashed / png_total)),
+                                        )
+                            digest_hex = png_hash.hexdigest()
                             extra_meta = {
                                 "original_filename": item["filename"],
                                 "source_format": "tiff",
@@ -597,6 +689,7 @@ def create_app(
                                 "lut_source": info["lut_source"],
                             }
                     else:
+                        report_progress(f"正在校验图像文件：{item['filename']}", item["filename"], file_index)
                         with Image.open(destination) as image:
                             image.verify()
                 except Exception as error:
@@ -604,6 +697,7 @@ def create_app(
                         raise
                     raise HTTPException(400, f"无法读取图像文件 {item['filename']}：{error}") from error
             elif item["role"] == "sbd":
+                report_progress(f"正在校验 SBD 文件：{item['filename']}", item["filename"], file_index)
                 try:
                     import h5py
                     if destination.suffix.lower() == ".sbdx":
@@ -624,6 +718,8 @@ def create_app(
                     if isinstance(error, OSError) and error.errno == errno.ENOSPC:
                         raise
                     raise HTTPException(400, f"无法读取 SBD 文件 {item['filename']}：{error}") from error
+            completed_work += val_weight
+            report_progress(f"已完成校验：{item['filename']}", item["filename"], file_index + 1)
             manifest.append({"file_id": item["id"], "role": item["role"], "filename": destination.name,
                              "path": data_reference(destination), "size": total, "sha256": digest_hex, **extra_meta})
         return manifest
@@ -652,6 +748,15 @@ def create_app(
                 claimed_upload = store.get_upload(upload_id)
                 if claimed_upload is None:
                     raise HTTPException(404, "上传会话不存在")
+                set_assembly_progress(
+                    upload_id,
+                    stage="正在准备校验与合并文件…",
+                    completed_files=0,
+                    total_files=len(claimed_upload.get("files", [])),
+                    completed_bytes=0,
+                    total_bytes=max(1, sum(max(0, int(item.get("size", 0))) for item in claimed_upload.get("files", []))),
+                    percent=0,
+                )
                 schedule(finish_upload_assembly(upload_id, claimed_upload))
                 return upload_public(claimed_upload)
             if upload.get("status") != "pending":

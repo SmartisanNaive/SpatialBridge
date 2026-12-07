@@ -7,6 +7,7 @@ row/tile conversion so multi-gigapixel TIFFs never expand unnecessarily in RAM.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 import re
 import struct
@@ -653,10 +654,22 @@ def _stream_page_to_png(
     plan: dict[str, Any],
     table16: np.ndarray | None,
     compress_level: int,
+    progress: Callable[[float], None] | None = None,
 ) -> None:
     out_channels = 1 if plan["mode"] == "L" else 3
     keyframe = _page_keyframe(page)
     writer = _StreamingPngWriter(temp_png, width, height, out_channels, compress_level=compress_level)
+    last_reported = -1.0
+
+    def emit_rows(done_rows: int) -> None:
+        nonlocal last_reported
+        if progress is None or height <= 0:
+            return
+        fraction = min(1.0, max(0.0, done_rows / height))
+        if fraction >= 1.0 or fraction - last_reported >= 0.015:
+            last_reported = fraction
+            progress(fraction)
+
     try:
         if not keyframe.is_tiled:
             next_y = 0
@@ -676,6 +689,7 @@ def _stream_page_to_png(
                 for row_idx in range(valid_h):
                     writer.write_row(mapped[row_idx])
                 next_y += valid_h
+                emit_rows(next_y)
         else:
             tile_h = int(keyframe.tilelength)
             band_y = 0
@@ -688,6 +702,7 @@ def _stream_page_to_png(
                     valid_h = min(tile_h, height - band_y)
                     for row_idx in range(valid_h):
                         writer.write_row(band[row_idx])
+                    emit_rows(band_y + valid_h)
                     band = None
                 if band is None:
                     band_y = seg_y
@@ -707,6 +722,7 @@ def _stream_page_to_png(
                 valid_h = min(tile_h, height - band_y)
                 for row_idx in range(valid_h):
                     writer.write_row(band[row_idx])
+                emit_rows(band_y + valid_h)
         writer.finish()
     except Exception:
         writer.handle.close()
@@ -745,6 +761,7 @@ def convert_tiff_to_png(
     *,
     channel: int | None = None,
     compress_level: int = 6,
+    progress: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
     """Convert a TIFF/OME-TIFF (applying embedded LUTs) into an 8-bit PNG atomically."""
     source_path = source_path.expanduser().resolve()
@@ -757,6 +774,8 @@ def convert_tiff_to_png(
             tif.pages.useframes = False
             all_pages = list(tif.pages)
             layout = _analyze_layout(tif, all_pages)
+            if progress is not None:
+                progress(0.02)
             width = int(layout["width"])
             height = int(layout["height"])
             dtype = layout["dtype"]
@@ -799,6 +818,8 @@ def convert_tiff_to_png(
             plan = _resolve_lut_plan(
                 tif, all_pages, target_page, selected_channel, dtype, sample_source, is_rgb_samples=is_rgb_samples,
             )
+            if progress is not None:
+                progress(0.06)
             table16 = (
                 _build_uint16_lut_table(plan["min"], plan["max"], plan.get("gamma", 1.0))
                 if plan["kind"] == "linear" and dtype == np.uint16
@@ -806,7 +827,10 @@ def convert_tiff_to_png(
             )
 
             if can_stream and width * height > STREAM_PIXEL_THRESHOLD:
-                _stream_page_to_png(target_page, temp_png, width, height, plan, table16, compress_level)
+                stream_progress = (
+                    (lambda f: progress(0.06 + 0.88 * f)) if progress is not None else None
+                )
+                _stream_page_to_png(target_page, temp_png, width, height, plan, table16, compress_level, stream_progress)
             else:
                 slice_2d = (
                     sample_source if sample_source is not None
@@ -818,12 +842,20 @@ def convert_tiff_to_png(
                         is_rgb_samples=is_rgb_samples,
                     )
                 )
+                if progress is not None:
+                    progress(0.45)
                 mapped = _map_array_with_plan(slice_2d, plan, table16)
                 Image.fromarray(mapped, mode=plan["mode"]).save(temp_png, format="PNG", compress_level=compress_level)
+                if progress is not None:
+                    progress(0.94)
 
+        if progress is not None:
+            progress(0.96)
         with Image.open(temp_png) as check:
             check.verify()
         os.replace(temp_png, destination_path)
+        if progress is not None:
+            progress(1.0)
         return {
             "path": str(destination_path),
             "width": width,

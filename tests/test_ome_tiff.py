@@ -380,3 +380,19 @@ def test_lzw_multichannel_ome_tiff_with_tiffframe_and_plain_multipage_tiff(tmp_p
     plain_res = ome_tiff.convert_tiff_to_png(plain_path, plain_png)
     assert plain_res["channel"] == 1
     assert plain_res["width"] == 40 and plain_res["height"] == 32
+
+
+def test_convert_tiff_to_png_reports_monotonic_streaming_progress(tmp_path, monkeypatch):
+    monkeypatch.setattr(ome_tiff, "STREAM_PIXEL_THRESHOLD", 100)
+    src = tmp_path / "striped.tif"
+    dst = tmp_path / "striped.png"
+    data = np.arange(120 * 40, dtype=np.uint16).reshape(120, 40)
+    with tifffile.TiffWriter(src) as writer:
+        writer.write(data, rowsperstrip=4)
+    seen: list[float] = []
+    ome_tiff.convert_tiff_to_png(src, dst, progress=seen.append)
+    assert dst.is_file()
+    assert len(seen) >= 5
+    assert seen[0] > 0.0
+    assert seen[-1] == 1.0
+    assert seen == sorted(seen)
