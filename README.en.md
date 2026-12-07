@@ -175,7 +175,7 @@ See [docs/README.md](docs/README.md) for the full index (detailed guides are in 
 - [SpaceM](https://github.com/alexandrovteam/SpaceM): approach to burn-pit lattice detection
 - [napari-imsmicrolink](https://github.com/nhpatterson/napari-imsmicrolink): IMS coordinate matrix orientation conventions
 - [OpenSeadragon](https://openseadragon.github.io/): large-image tile viewer
-- imzy SCiLS reader: SBD format reference; no runtime dependency on imzy or the Bruker SDK
+- [imzy](https://github.com/vandeplaslab/imzy) SCiLS reader: SBD format reference; no runtime dependency on imzy or the Bruker SDK
 
 ## License
 

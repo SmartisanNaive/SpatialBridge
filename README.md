@@ -175,7 +175,7 @@ sudo docker compose up -d --no-build
 - [SpaceM](https://github.com/alexandrovteam/SpaceM)：灼烧坑晶格检测思路
 - [napari-imsmicrolink](https://github.com/nhpatterson/napari-imsmicrolink)：IMS 坐标矩阵方向约定
 - [OpenSeadragon](https://openseadragon.github.io/)：大图瓦片浏览
-- imzy SCiLS reader：SBD 格式结构参考；运行时不依赖 imzy 或 Bruker SDK
+- [imzy](https://github.com/vandeplaslab/imzy) SCiLS reader：SBD 格式结构参考；运行时不依赖 imzy 或 Bruker SDK
 
 ## 许可证
 
