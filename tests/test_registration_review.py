@@ -117,7 +117,7 @@ def test_project_build_exports_candidate_previews_from_synthetic_data(tmp_path):
         assert preview.is_file()
         with Image.open(preview) as image:
             assert image.size == (1536, 452)
-    assert json.loads((project / "report.json").read_text())["spatial_mapping"]["registration_review"] == review
+    assert json.loads((project / "report.json").read_text(encoding="utf-8"))["spatial_mapping"]["registration_review"] == review
 
 
 def test_actual_candidate_api_recalculates_and_persists_reselection(tmp_path):
@@ -151,7 +151,7 @@ def test_actual_candidate_api_recalculates_and_persists_reselection(tmp_path):
             assert mapping["direction_validation"]["signs"] == candidate["signs"]
             cache_paths.add(mapping["spot_cache"])
             assert (project_dir / mapping["spot_cache"]).is_file()
-            assert json.loads((project_dir / "report.json").read_text()) == updated
+            assert json.loads((project_dir / "report.json").read_text(encoding="utf-8")) == updated
             assert client.get("/api/projects/synthetic").json()["report"] == updated
             for item in review["candidates"]:
                 preview = item["preview"].removeprefix("validation/")

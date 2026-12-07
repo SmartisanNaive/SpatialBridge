@@ -40,7 +40,7 @@ def ready_project(tmp_path):
     store = Store(data)
     store.create_project("sample", str(tmp_path))
     store.update_project("sample", "ready", {"report": report})
-    (root / "report.json").write_text(json.dumps(report))
+    (root / "report.json").write_text(json.dumps(report), encoding="utf-8")
     store.close()
     return data, root, report
 
@@ -83,7 +83,7 @@ def test_choice_publishes_cache_previews_report_and_new_revision(ready_project, 
         assert (root / mapping["spot_cache"]).is_file()
         preview = review["candidates"][0]["preview"].removeprefix("validation/")
         assert client.get(f"/api/projects/sample/validation/{preview}").status_code == 200
-        assert json.loads((root / "report.json").read_text()) == project["report"]
+        assert json.loads((root / "report.json").read_text(encoding="utf-8")) == project["report"]
         assert client.get("/api/projects/sample").json()["report"] == project["report"]
         assert client.post("/api/projects/sample/registration-choice", json={"candidate_id": "one", "revision": "source-v1"}).status_code == 409
         # Reopening the chooser uses the new review revision; the underlying
@@ -130,7 +130,7 @@ def test_failed_recalculation_preserves_original_report_and_cache(ready_project,
         response = client.post("/api/projects/sample/registration-choice", json={"candidate_id": "one", "revision": "source-v1"})
         assert response.status_code == (409 if failure in {"candidate-changed", "concurrent-change"} else 500)
         assert client.get("/api/projects/sample").json()["report"] == previous
-        assert json.loads((root / "report.json").read_text()) == previous
+        assert json.loads((root / "report.json").read_text(encoding="utf-8")) == previous
         assert (root / "original.npz").is_file()
         assert not list(root.glob("validation/registration-run-*"))
 
@@ -180,7 +180,7 @@ def test_store_publication_failure_restores_database_and_report(ready_project, m
         with pytest.raises(OSError):
             store.replace_report("sample", previous, {**previous, "note": "new"})
         assert store.get_project("sample")["report"] == previous
-        assert json.loads((root / "report.json").read_text()) == previous
+        assert json.loads((root / "report.json").read_text(encoding="utf-8")) == previous
         assert not list(root.glob(".report-*.tmp"))
     finally:
         store.close()
@@ -193,7 +193,7 @@ def test_store_compare_and_swap_does_not_overwrite_changes_or_restore_deleted_pr
     try:
         assert with_store.replace_report("sample", previous, replacement)
         assert not with_store.replace_report("sample", previous, {"stale": True})
-        assert json.loads((root / "report.json").read_text()) == replacement
+        assert json.loads((root / "report.json").read_text(encoding="utf-8")) == replacement
         assert with_store.delete_project("sample")
         assert not with_store.replace_report("sample", replacement, previous)
         assert with_store.get_project("sample") is None
