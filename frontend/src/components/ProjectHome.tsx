@@ -2,17 +2,15 @@ import {useEffect, useRef, useState} from 'react';
 import './ProjectHome.css';
 import {Alert, Button, Card, Input, Layout, Progress, Segmented, Select, Space, Typography} from 'antd';
 import {
-  SafetyOutlined,
-  AimOutlined,
-  HistoryOutlined,
   PauseOutlined,
   PlayCircleOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import {AppHeader} from './AppHeader';
 import HistoryProjects from './HistoryProjects';
+import {InfoHint} from './InfoHint';
 import StatusMark, {type MarkStatus} from './StatusMark';
-import {projectName, projectStatusLabel} from '../flow';
+import {localizeBackendStage, projectName, projectStatusLabel} from '../flow';
 import {sha256Hex} from '../hash';
 import {compressionSupported, gzip, shouldCompress} from '../compress';
 import type {CompressionSample} from '../compress';
@@ -328,7 +326,6 @@ export function ProjectHome({
   };
   const preparedSelection = Object.fromEntries(uploadRoles.map((role) => [role, selected[role].map((file) => prepareFile(role, file))])) as Record<UploadRole, File[]>;
   const selectedImages = [...selected.pre, ...selected.after, ...selected.heatmap];
-  const hasSelectedTiff = selectedImages.some((file) => isTiffFilename(file.name));
   const checkedImages = selectedImages.filter((file) => !isTiffFilename(file.name) && imageOptimizations.has(file));
   const originalImageBytes = checkedImages.reduce((sum, file) => sum + file.size, 0);
   const optimizedImageBytes = checkedImages.reduce((sum, file) => sum + imageOptimizations.get(file)!.file.size, 0);
@@ -375,16 +372,44 @@ export function ProjectHome({
 
   const finishUpload = async (uploadId: string) => {
     setUploadStatus(t.home.uploadStatusAssembling);
+    setSession((prev) => (prev ? {
+      ...prev,
+      status: 'assembling',
+      assembly_progress: {stage: t.home.uploadStatusAssembling, percent: 0},
+    } : prev));
     const started = await apiFetch<UploadSession | Project>(`/uploads/${encodeURIComponent(uploadId)}/complete?background=true`, {method: 'POST'});
     if (!('files' in started)) return started;
     setSession(started);
+    if (started.assembly_progress?.stage) {
+      setUploadStatus(localizeBackendStage(started.assembly_progress.stage, language));
+    }
     while (!cancelRef.current) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 400));
+      if (cancelRef.current) break;
       const remote = await apiFetch<UploadSession>(`/uploads/${encodeURIComponent(uploadId)}`);
-      if (remote.status === 'failed') throw new Error(remote.error || t.home.uploadStatusAssemblyFailed);
+      if (remote.status === 'failed') {
+        setSession(remote);
+        throw new Error(remote.error || t.home.uploadStatusAssemblyFailed);
+      }
       if (remote.status === 'completed' && remote.completed_project_id) {
+        setSession((prev) => ({
+          ...remote,
+          assembly_progress: {
+            ...(prev?.assembly_progress ?? {}),
+            ...(remote.assembly_progress ?? {}),
+            percent: 100,
+          },
+        }));
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reduce) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+        }
         return apiFetch<Project>(`/projects/${encodeURIComponent(remote.completed_project_id)}`);
       }
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 1200));
+      setSession(remote);
+      if (remote.assembly_progress?.stage) {
+        setUploadStatus(localizeBackendStage(remote.assembly_progress.stage, language));
+      }
     }
     throw new Error(t.home.uploadStatusCancelled);
   };
@@ -644,6 +669,7 @@ export function ProjectHome({
           <Card className="home-import-card" variant="borderless">
             <div className="home-card-heading">
               <Typography.Title level={3}><TranslatedText text={t.home.newProject} /></Typography.Title>
+              <InfoHint content={t.home.uploadDetails} label={t.home.uploadInfoLabel} placement="right" />
             </div>
             <Typography.Text type="secondary"><TranslatedText text={t.home.uploadDesc} /></Typography.Text>
             <Input aria-label={t.workbench.projectName} value={projectNameInput} onChange={(event) => setProjectNameInput(event.target.value)} placeholder={t.home.projectNamePlaceholder} maxLength={200} disabled={uploading || busy || !!session} />
@@ -725,23 +751,42 @@ export function ProjectHome({
                 })}</div> : <StatusMark className="upload-empty" status="pending" size={14} fontSize={10} label={t.home.noFileSelected} />}
               </div>)}
             </div>
-            {hasSelectedTiff && <Typography.Paragraph type="secondary"><TranslatedText text={t.home.tiffConversionNotice} /></Typography.Paragraph>}
-            {checkedImages.length > 0 && <Typography.Paragraph type="secondary"><TranslatedText text={optimizedImageBytes < originalImageBytes
-              ? t.home.pngOptimizationSummary((originalImageBytes / 1024 / 1024).toFixed(1), (optimizedImageBytes / 1024 / 1024).toFixed(1))
-              : t.home.pngOptimizationSkipped} /></Typography.Paragraph>}
+            {checkedImages.length > 0 && optimizedImageBytes < originalImageBytes && (
+              <Typography.Paragraph type="secondary" className="home-optimization-summary">
+                <TranslatedText text={t.home.pngOptimizationSummary((originalImageBytes / 1024 / 1024).toFixed(1), (optimizedImageBytes / 1024 / 1024).toFixed(1))} />
+              </Typography.Paragraph>
+            )}
             {session && <Alert type="info" showIcon message={<TranslatedText text={t.home.sessionDetectedTitle} />} description={<TranslatedText text={uploadSessionMatches(session, preparedSelection) ? t.home.sessionMatched : t.home.sessionReselect} />} />}
-            {(preparingFiles || uploading || uploadedBytes > 0 || (session && uploadStatus) || cancelRef.current && uploadStatus) && <div className="upload-progress-block" role="status">
-              <div className="upload-progress-heading">
-                <StatusMark status={overallStatus} progress={!preparingFiles && totalBytes > 0 ? Math.min(1, uploadedBytes / totalBytes) : undefined}
-                  size={20} label={uploadStatus || t.home.uploadStatusPreparing} />
-                {!preparingFiles && totalBytes > 0 && <span className="upload-progress-percent"><TranslatedText text={t.home.uploadProgressPercent(Math.min(100, Math.round(uploadedBytes / totalBytes * 100)))} /></span>}
-              </div>
-              {!preparingFiles && totalBytes > 0 && <>
-                <Progress percent={Math.min(100, Math.round(uploadedBytes / totalBytes * 100))} showInfo={false}
-                  status={uploadError ? 'exception' : uploadCompleted ? 'success' : 'normal'} strokeColor="#2d6a5b" />
-                <Typography.Text type="secondary">{(uploadedBytes / 1024 / 1024).toFixed(1)} / {(Math.max(totalBytes, selectedTotal) / 1024 / 1024).toFixed(1)} MB</Typography.Text>
-              </>}
-            </div>}
+            {(preparingFiles || uploading || uploadedBytes > 0 || (session && uploadStatus) || cancelRef.current && uploadStatus) && (() => {
+              const isAssembling = (session?.status === 'assembling' || (session?.status === 'completed' && Boolean(session?.assembly_progress)))
+                && !uploadCompleted && uploadStatus !== t.home.uploadStatusComplete;
+              const assemblyProgress = isAssembling ? session.assembly_progress : undefined;
+              const barPercent = isAssembling
+                ? Math.min(100, Math.max(0, Math.round(assemblyProgress?.percent ?? 0)))
+                : totalBytes > 0 ? Math.min(100, Math.round(uploadedBytes / totalBytes * 100)) : 0;
+              const showBar = !preparingFiles && (isAssembling || totalBytes > 0);
+              const detailText = isAssembling
+                ? (assemblyProgress?.total_bytes
+                  ? `${((assemblyProgress.completed_bytes ?? 0) / 1024 / 1024).toFixed(1)} / ${(assemblyProgress.total_bytes / 1024 / 1024).toFixed(1)} MB` +
+                    (assemblyProgress.total_files ? ` · ${t.home.assemblyFileCount(assemblyProgress.completed_files ?? 0, assemblyProgress.total_files)}` : '')
+                  : null)
+                : `${(uploadedBytes / 1024 / 1024).toFixed(1)} / ${(Math.max(totalBytes, selectedTotal) / 1024 / 1024).toFixed(1)} MB`;
+
+              return (
+                <div className="upload-progress-block" role="status">
+                  <div className="upload-progress-heading">
+                    <StatusMark status={overallStatus} progress={showBar ? Math.min(1, barPercent / 100) : undefined}
+                      size={20} label={uploadStatus || t.home.uploadStatusPreparing} />
+                    {showBar && <span className="upload-progress-percent"><TranslatedText text={isAssembling ? t.home.assemblyProgressPercent(barPercent) : t.home.uploadProgressPercent(barPercent)} /></span>}
+                  </div>
+                  {showBar && <>
+                    <Progress percent={barPercent} showInfo={false}
+                      status={uploadError ? 'exception' : uploadCompleted ? 'success' : 'normal'} strokeColor="#2d6a5b" />
+                    {detailText && <Typography.Text type="secondary">{detailText}</Typography.Text>}
+                  </>}
+                </div>
+              );
+            })()}
             <Space wrap className="home-actions">
               <Button type="primary" onClick={startUpload} disabled={!canStart} loading={uploading && !paused && !uploadCompleted}><TranslatedText text={uploadCompleted ? t.home.btnUploadComplete : t.home.btnStartUpload} /></Button>
               {uploading && !preparingFiles && session && session.status !== 'assembling' && <Button icon={<PauseOutlined />} onClick={() => {pauseRef.current = !pauseRef.current; setPaused(pauseRef.current);}}><TranslatedText text={paused ? t.home.btnResumeUpload : t.home.btnPauseUpload} /></Button>}
@@ -750,7 +795,6 @@ export function ProjectHome({
               {demoAvailable && <Button onClick={onDemo} disabled={busy || uploading}><TranslatedText text={t.home.btnLoadDemo} /></Button>}
             </Space>
             {(error || uploadError) && <Alert type="error" showIcon message={<TranslatedText text={t.common.operationFailed} />} description={error || uploadError} />}
-            <div className="home-notes"><span><SafetyOutlined /><TranslatedText text={t.home.featureIntegrity} /></span><span><AimOutlined /><TranslatedText text={t.home.featureMapping} /></span><span><HistoryOutlined /><TranslatedText text={t.home.featurePersistence} /></span></div>
           </Card>
           <HistoryProjects projects={visibleProjects} onOpen={onOpen} onRetry={onRetry} onDelete={onDelete} busy={busy} />
         </div>

@@ -30,7 +30,16 @@ export type DemoInfo = {available: boolean; label: string};
 export type UploadRole = 'pre' | 'after' | 'sbd' | 'heatmap';
 export type UploadChunk = {index: number; size: number; sha256: string};
 export type UploadFileState = {id: string; role: UploadRole; filename: string; size: number; chunk_size: number; total_chunks: number; channel?: number | null; uploaded_chunks: number[]; chunks: UploadChunk[]; uploaded_size: number};
-export type UploadSession = {id: string; created_at: string; project_name?: string | null; status: string; completed_project_id?: string | null; error?: string | null; files: UploadFileState[]};
+export type AssemblyProgress = {
+  stage?: string;
+  current_file?: string;
+  completed_files?: number;
+  total_files?: number;
+  completed_bytes?: number;
+  total_bytes?: number;
+  percent?: number;
+};
+export type UploadSession = {id: string; created_at: string; project_name?: string | null; status: string; completed_project_id?: string | null; error?: string | null; files: UploadFileState[]; assembly_progress?: AssemblyProgress | null};
 export type CoordinateModel = {
   schema_version?: number;
   calibration_version?: string;

@@ -2,7 +2,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {Alert, Button, InputNumber, Space, Spin, Table} from 'antd';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
-import {detectTopPeaks, formatMz} from '../spectrumUtils';
+import {detectTopPeaks, formatMz, formatPeakIntensity} from '../spectrumUtils';
 import {SpectrumPlot} from './SpectrumPlot';
 
 type Spectrum = {spot_id: number; mz: number[]; intensities: number[]};
@@ -11,12 +11,10 @@ type Spectrum = {spot_id: number; mz: number[]; intensities: number[]};
 export function SpotSpectrum({
   projectId,
   spotId,
-  onPeakChange,
   onOpenData,
 }: {
   projectId: string;
   spotId: number;
-  onPeakChange: (peak: {mz: number; intensity: number} | null) => void;
   onOpenData: () => void;
 }) {
   const {language} = useI18n();
@@ -38,10 +36,6 @@ export function SpotSpectrum({
       .catch((error) => { if (!controller.signal.aborted) setState({error, loading: false}); });
     return () => controller.abort();
   }, [projectId, spotId, revision]);
-
-  useEffect(() => {
-    onPeakChange(selectedPeak);
-  }, [selectedPeak, onPeakChange]);
 
   const data = state.data;
   const topPeaks = useMemo(
@@ -114,26 +108,46 @@ export function SpotSpectrum({
           {topPeaks.length > 0 && (
             <div className="spot-peaks-row">
               <span className="spot-peaks-label">{text('主峰:', 'Peaks:')}</span>
-              {topPeaks.map((pk) => (
-                <button
-                  key={pk.index}
-                  type="button"
-                  className={`spectrum-peak-chip${selectedPeak && Math.abs(selectedPeak.mz - pk.mz) < 1e-4 ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setSelectedPeak({mz: pk.mz, intensity: pk.intensity});
-                  }}
-                  title={text('点击查看此峰强度', 'Click to view this peak’s intensity')}
-                >
-                  {formatMz(pk.mz, 4)}
-                </button>
-              ))}
+              {topPeaks.map((pk) => {
+                const isSelected = selectedPeak !== null && Math.abs(selectedPeak.mz - pk.mz) < 1e-4;
+                return (
+                  <button
+                    key={pk.index}
+                    type="button"
+                    className={`spectrum-peak-chip${isSelected ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedPeak((prev) => (
+                        prev !== null && Math.abs(prev.mz - pk.mz) < 1e-4
+                          ? null
+                          : {mz: pk.mz, intensity: pk.intensity}
+                      ));
+                    }}
+                    title={isSelected
+                      ? text('点击取消选中此峰', 'Click to clear selection')
+                      : text('点击查看此峰强度', 'Click to view this peak’s intensity')}
+                  >
+                    {formatMz(pk.mz, 4)}
+                  </button>
+                );
+              })}
             </div>
           )}
 
           {selectedPeak && (
-            <div className="inspector-value is-selected" role="status" aria-live="polite">
+            <div className="inspector-value is-selected spot-selected-peak" role="status" aria-live="polite">
               <span>m/z {formatMz(selectedPeak.mz, 5)}</span>
-              <span>{text('强度', 'Intensity')}: {selectedPeak.intensity}</span>
+              <span className="spot-selected-peak-right">
+                <strong>{text('强度', 'Intensity')}: {formatPeakIntensity(selectedPeak.intensity)}</strong>
+                <button
+                  type="button"
+                  className="spot-peak-clear"
+                  onClick={() => setSelectedPeak(null)}
+                  aria-label={text('清除选中峰值', 'Clear selected peak')}
+                  title={text('清除选中峰值', 'Clear selected peak')}
+                >
+                  ×
+                </button>
+              </span>
             </div>
           )}
 

@@ -40,6 +40,17 @@ export function projectStatusLabel(status: string, lang: 'zh' | 'en' = 'zh') {
 export function localizeBackendStage(rawStage: string, lang: 'zh' | 'en'): string {
   if (lang !== 'en') return rawStage;
   if (!rawStage) return '';
+  if (rawStage.includes('正在准备校验与合并文件')) return 'Preparing server file validation & assembly…';
+  const mergeMatch = rawStage.match(/^正在合并与校验\s+(.+)$/);
+  if (mergeMatch) return `Assembling & verifying ${mergeMatch[1]}`;
+  const tiffVerifyMatch = rawStage.match(/^正在校验并转换 TIFF[：:]\s*(.+)$/);
+  if (tiffVerifyMatch) return `Validating & converting TIFF: ${tiffVerifyMatch[1]}`;
+  const imageVerifyMatch = rawStage.match(/^正在校验图像文件[：:]\s*(.+)$/);
+  if (imageVerifyMatch) return `Validating image: ${imageVerifyMatch[1]}`;
+  const sbdVerifyMatch = rawStage.match(/^正在校验 SBD 文件[：:]\s*(.+)$/);
+  if (sbdVerifyMatch) return `Validating SBD file: ${sbdVerifyMatch[1]}`;
+  const doneVerifyMatch = rawStage.match(/^已完成校验[：:]\s*(.+)$/);
+  if (doneVerifyMatch) return `Verified: ${doneVerifyMatch[1]}`;
   if (rawStage.includes('排队等待处理')) return 'Queued for processing';
   if (rawStage.includes('准备处理数据') || rawStage.includes('准备处理来源数据')) return 'Preparing data for processing';
   if (rawStage.includes('扫描来源文件')) return 'Scanning source files';

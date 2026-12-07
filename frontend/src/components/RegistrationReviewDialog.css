@@ -1,48 +1,108 @@
-.registration-review-status {
-  display: flex;
-  gap: 8px 20px;
-  margin-block: 12px;
+.registration-review-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.registration-review-evidence {
-  color: var(--text-secondary, #63716b);
+.registration-review-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.registration-review-guidance {
+  margin: 0;
+  color: #53665f;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.registration-review-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  color: #4f635c;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.registration-review-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.legend-swatch--boundary {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ff7d00;
+  box-shadow: 0 0 0 1px #121618;
+}
+
+.legend-swatch--spot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid #00e6a5;
+  box-shadow: 0 0 0 1px #121618;
 }
 
 .registration-review-candidates {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   width: 100%;
-  margin-block: 16px;
+  margin-block: 12px;
 }
 
 .registration-review-candidate {
   min-width: 0;
-  padding: 12px;
+  padding: 10px 12px 12px;
   border: 1px solid #dbe3df;
-  border-radius: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.registration-review-candidate:hover {
+  border-color: #9eb9ae;
 }
 
 .registration-review-candidate.is-selected {
   border-color: #2d6a5b;
+  background: #f6fbf8;
+}
+
+.registration-review-candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 8px;
 }
 
 .registration-review-details {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-block: 8px;
+  gap: 4px 16px;
+  color: #5a6d66;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .registration-review-candidate img {
   display: block;
   width: 100%;
   height: auto;
-}
-
-@media (max-width: 640px) {
-  .registration-review-candidates {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  border-radius: 4px;
 }

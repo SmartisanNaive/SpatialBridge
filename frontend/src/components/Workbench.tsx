@@ -67,6 +67,7 @@ import type {
 } from '../types';
 import {apiUrl, apiFetch, errorText} from '../api';
 import {
+  resolveSpotHeroMetric,
   spotNumber,
   manualPointsFromView,
   methodLabel,
@@ -78,6 +79,7 @@ import {SpectrumDock, type IonTargetSpec} from './SpectrumDock';
 import {SpotSpectrum} from './SpotSpectrum';
 import {WorkbenchReportView} from './WorkbenchReportView';
 import {RegistrationReviewDialog} from './RegistrationReviewDialog';
+import {InfoHint} from './InfoHint';
 import ScrubField from './ScrubField';
 import {
   buildIonHeatmapColors,
@@ -134,11 +136,6 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
   const [gridSampled, setGridSampled] = useState(false);
   const [autoPitTotal, setAutoPitTotal] = useState(0);
   const [selectedSpot, setSelectedSpot] = useState<NearestSpot | null>(null);
-  const [selectedSpotPeak, setSelectedSpotPeak] = useState<{mz: number; intensity: number} | null>(null);
-
-  useEffect(() => {
-    setSelectedSpotPeak(null);
-  }, [selectedSpot, project.id]);
   const [spotLoading, setSpotLoading] = useState(false);
   const [manualPoints, setManualPoints] = useState<ManualPoint[]>([]);
 
@@ -627,10 +624,13 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
 
   if (!report || !preSource || !afterSource) return <>{holder}<div className="canvas-empty"><TranslatedText text={t.workbench.noRegData} /></div></>;
 
-  const selectedSpotDefaultValue = selectedSpot && showIonHeatmap && ionBuilt &&
-    selectedSpot.raster === (mapping?.primary_raster ?? 0)
-    ? ionBuilt.values.get(selectedSpot.spot_id) ?? selectedSpot.value
-    : selectedSpot?.value;
+  const spotHeroMetric = resolveSpotHeroMetric({
+    spot: selectedSpot,
+    selectedFieldKey,
+    ionChannel: showIonHeatmap ? activeIonChannel : null,
+    ionValues: showIonHeatmap ? ionBuilt?.values : null,
+    primaryRaster: mapping?.primary_raster,
+  });
   const activeSource = currentLayer === 'after' ? afterSource : preSource;
   const activeRegistration = report.registrations.find((item) => item.source_key === currentLayer) ?? report.registrations[0];
   if (!activeRegistration) return <>{holder}<div className="canvas-empty"><TranslatedText text={t.workbench.noAvailableRegData} /></div></>;
@@ -1024,9 +1024,16 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                     <div className="switch-row"><span><AppstoreOutlined /> <TranslatedText text={t.workbench.samplingGrid} /></span><Switch size="small" checked={showGrid} onChange={setShowGrid} /></div>
                     <div className="switch-row"><span><AimOutlined /> <TranslatedText text={t.workbench.burnPits} /> <em>{autoPitTotal.toLocaleString()}</em></span><Switch size="small" checked={showPits} onChange={setShowPits} disabled={!maldiAvailable} /></div>
                     <div className="parameter-block opacity-block"><div className="parameter-label"><span><TranslatedText text={t.workbench.layerOpacity} /></span><span className="parameter-value">{overlayOpacity}%</span></div><Slider min={0} max={100} value={overlayOpacity} onChange={setOverlayOpacity} tooltip={{formatter: (value) => `${value}%`}} /></div>
-                    {!maldiAvailable && <div className="sidebar-empty-note"><TranslatedText text={report?.maldi_data?.available
-                      ? t.workbench.sbdNotMappedWarning(mapping?.reason ? errorText(mapping.reason, language) : undefined)
-                      : t.workbench.noSbdWarning} /></div>}
+                    {!maldiAvailable && (
+                      <div className="sidebar-empty-note sidebar-empty-note--inline">
+                        <span>
+                          <TranslatedText text={report?.maldi_data?.available ? t.workbench.sbdNotMappedWarning() : t.workbench.noSbdWarning} />
+                        </span>
+                        {report?.maldi_data?.available && mapping?.reason && (
+                          <InfoHint content={errorText(mapping.reason, language)} label={t.workbench.regStatus} placement="right" />
+                        )}
+                      </div>
+                    )}
                   </section>
 
                   <Collapse className="sidebar-collapse" ghost items={[{
@@ -1571,20 +1578,24 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
               ) : selectedSpot ? (
                 <motion.div className="spot-inspector" initial={{opacity: 0, x: 8}} animate={{opacity: 1, x: 0}} transition={{duration: reducedMotion ? 0 : .18}}>
                   <div className="spot-hero">
-                    <span className="spot-id">SPOT #{selectedSpot.spot_id}</span>
-                    <strong aria-live="polite">{spotNumber(selectedSpotPeak?.intensity ?? selectedSpotDefaultValue, 3)}</strong>
+                    <div className="spot-hero-head">
+                      <span className="spot-id">SPOT #{selectedSpot.spot_id}</span>
+                      {spotHeroMetric.label && <span className="spot-hero-label">{spotHeroMetric.label}</span>}
+                    </div>
+                    <strong aria-live="polite">{spotNumber(spotHeroMetric.value, 3)}</strong>
                   </div>
                   <SpotSpectrum
                     key={`${project.id}:${selectedSpot.spot_id}`}
                     projectId={project.id}
                     spotId={selectedSpot.spot_id}
-                    onPeakChange={setSelectedSpotPeak}
                     onOpenData={() => openBottomPanel('table')}
                   />
                   {showIonHeatmap && ionBuilt && activeIonChannel && (
                     <div className="inspector-section">
-                      <div className="inspector-label"><TranslatedText text={t.workbench.ionHeatmapSpotValue} /></div>
-                      <Typography.Paragraph type="secondary"><TranslatedText text={t.workbench.ionHeatmapSpotDesc} /></Typography.Paragraph>
+                      <div className="inspector-label inspector-label--with-info">
+                        <span><TranslatedText text={t.workbench.ionHeatmapSpotValue} /></span>
+                        <InfoHint content={t.workbench.ionHeatmapSpotDesc} label={t.workbench.ionHeatmapSpotValue} placement="left" />
+                      </div>
                       {selectedSpot.raster === (mapping?.primary_raster ?? 0) && ionBuilt.values.has(selectedSpot.spot_id) ? (
                         <div className="inspector-value is-selected">
                           <span>m/z {activeIonChannel.mz} (±{activeIonChannel.tolerance} {activeIonChannel.unit})</span>

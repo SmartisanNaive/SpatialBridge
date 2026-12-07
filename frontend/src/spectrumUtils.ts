@@ -192,3 +192,13 @@ export function formatMz(value: number, decimals = 4): string {
   if (!Number.isFinite(value)) return '—';
   return value.toFixed(decimals);
 }
+
+/** Format an exact single-peak intensity for inspection without abbreviating thousands. */
+export function formatPeakIntensity(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value === 0) return '0';
+  if (Math.abs(value) >= 1e-3) {
+    return value.toLocaleString(undefined, {maximumFractionDigits: 4});
+  }
+  return value.toExponential(2);
+}

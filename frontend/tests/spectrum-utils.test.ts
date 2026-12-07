@@ -4,9 +4,11 @@ import {
   countBinsInRange,
   detectTopPeaks,
   downsampleSpectrum,
+  formatPeakIntensity,
   rangeToIonTarget,
   snapPeakInWindow,
 } from '../src/spectrumUtils.ts';
+import {resolveSpotHeroMetric} from '../src/utils.ts';
 
 test('downsampleSpectrum preserves sharp peaks in dense spectra', () => {
   const n = 2000;
@@ -48,4 +50,50 @@ test('rangeToIonTarget converts arbitrary min/max to center +/- Da and counts bi
   assert.equal(target.unit, 'Da');
   assert.equal(target.binCount, 3);
   assert.equal(countBinsInRange(mz, 726.49, 726.51), 3);
+});
+
+test('formatPeakIntensity formats exact intensities without k/M abbreviation', () => {
+  assert.equal(formatPeakIntensity(16821), '16,821');
+  assert.equal(formatPeakIntensity(0), '0');
+  assert.equal(formatPeakIntensity(22.53812), '22.5381');
+  assert.equal(formatPeakIntensity(Number.NaN), '—');
+});
+
+test('resolveSpotHeroMetric prefers matching active ion channel over spot normalization', () => {
+  const spot = {
+    spot_id: 4064,
+    raster: 0,
+    value: 22.538,
+    field_key: 'rms',
+    field_label: 'Root Mean Square',
+    normalizations: [{key: 'rms', label: 'Root Mean Square', value: 22.538}],
+  };
+
+  assert.deepEqual(
+    resolveSpotHeroMetric({spot, selectedFieldKey: 'rms'}),
+    {value: 22.538, label: 'Root Mean Square'},
+  );
+
+  const ionValues = new Map([[4064, 16821]]);
+  assert.deepEqual(
+    resolveSpotHeroMetric({
+      spot,
+      selectedFieldKey: 'rms',
+      ionChannel: {mz: 542.83, tolerance: 0.1, unit: 'Da'},
+      ionValues,
+      primaryRaster: 0,
+    }),
+    {value: 16821, label: 'm/z 542.8300 (±0.1 Da)'},
+  );
+
+  assert.deepEqual(
+    resolveSpotHeroMetric({
+      spot: {...spot, raster: 1},
+      selectedFieldKey: 'rms',
+      ionChannel: {mz: 542.83, tolerance: 0.1, unit: 'Da'},
+      ionValues,
+      primaryRaster: 0,
+    }),
+    {value: 22.538, label: 'Root Mean Square'},
+  );
 });

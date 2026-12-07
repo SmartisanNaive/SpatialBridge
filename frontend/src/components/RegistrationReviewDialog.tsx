@@ -1,20 +1,19 @@
 import {useEffect, useRef, useState} from 'react';
-import {Alert, Button, Modal, Radio, Space, Typography} from 'antd';
+import {Alert, Button, Modal, Radio, Space} from 'antd';
 import {apiFetch, errorText} from '../api';
 import {useI18n} from '../i18n';
 import type {Project, RegistrationReview} from '../types';
 import {needsRegistrationReview, registrationPreviewPath, registrationReviewSessionKey, RegistrationChoiceError, submitRegistrationChoice} from '../registrationReview';
+import {InfoHint} from './InfoHint';
 import './RegistrationReviewDialog.css';
 
-export function RegistrationReviewStatus({review}: {review: RegistrationReview}) {
-  const {t} = useI18n();
-  const text = t.registrationReview;
-  return <Space wrap className="registration-review-status">
-    <Typography.Text>{review.direction_resolved ? text.directionResolved : text.directionPending}</Typography.Text>
-    <Typography.Text>{review.integer_offset_resolved ? text.offsetResolved : text.offsetPending}</Typography.Text>
-    <Typography.Text type={review.geometry_passed ? 'success' : 'warning'}>{review.geometry_passed ? text.geometryPassed : text.geometryFailed}</Typography.Text>
-    {review.selected_id && <Typography.Text>{text.userConfirmed}</Typography.Text>}
-  </Space>;
+function reviewGuidance(review: RegistrationReview, text: ReturnType<typeof useI18n>['t']['registrationReview']): string {
+  if (!needsRegistrationReview(review)) {
+    return review.selected_id ? text.guidanceConfirmed : text.guidanceResolved;
+  }
+  if (!review.direction_resolved && !review.integer_offset_resolved) return text.guidanceBoth;
+  if (!review.direction_resolved) return text.guidanceDirection;
+  return text.guidanceOffset;
 }
 
 export function RegistrationReviewDialog({projectId, review, openRequest, onUpdated}: {
@@ -78,27 +77,44 @@ export function RegistrationReviewDialog({projectId, review, openRequest, onUpda
     }
   };
 
-  return <Modal title={text.title} open={open} width={1000} onCancel={() => { if (!busyRef.current) setOpen(false); }}
-    closable={!busy} maskClosable={!busy} keyboard={!busy}
+  return <Modal
+    title={<span className="registration-review-title"><span>{text.title}</span><InfoHint content={text.evidence} label={text.infoLabel} placement="bottomLeft" /></span>}
+    open={open}
+    width={1060}
+    onCancel={() => { if (!busyRef.current) setOpen(false); }}
+    closable={!busy}
+    maskClosable={!busy}
+    keyboard={!busy}
     footer={<Space wrap>
       <Button disabled={busy} onClick={() => setOpen(false)}>{text.later}</Button>
       {stale && <Button loading={busy} onClick={() => void run(true)}>{text.reload}</Button>}
       <Button type="primary" loading={busy} disabled={stale || !selected || selected === review.selected_id || !review.candidates.some((candidate) => candidate.id === selected)} onClick={() => void run(false)}>{text.confirm}</Button>
-    </Space>}>
-    <p>{needsRegistrationReview(review) ? text.guidance : text.evidence}</p>
-    <RegistrationReviewStatus review={review} />
-    <p className="registration-review-evidence">{text.evidence}</p>
+    </Space>}
+  >
+    <div className="registration-review-header-row">
+      <p className="registration-review-guidance">{reviewGuidance(review, text)}</p>
+      <div className="registration-review-legend">
+        <span><i className="legend-swatch legend-swatch--boundary" aria-hidden="true" />{text.legendBoundary}</span>
+        <span><i className="legend-swatch legend-swatch--spot" aria-hidden="true" />{text.legendSpots}</span>
+      </div>
+    </div>
     {review.truncated && <Alert type="warning" showIcon message={text.truncated} />}
     {review.candidates.length === 0 && <Alert type="info" showIcon message={text.empty} />}
     <Radio.Group value={selected} disabled={busy || stale} onChange={(event) => { setSelected(event.target.value); setError(undefined); }} className="registration-review-candidates">
-      {review.candidates.map((candidate, index) => <div className={`registration-review-candidate${selected === candidate.id ? ' is-selected' : ''}`} key={candidate.id}>
-        <Radio value={candidate.id}>{text.candidate(index + 1)}</Radio>
-        <div className="registration-review-details">
-          <span>{text.signs(...candidate.signs)}</span>
-          <span>{text.offset(...candidate.offset)}</span>
-          <span>{text.overlap((candidate.overlap_fraction * 100).toFixed(1))}</span>
+      {review.candidates.map((candidate, index) => <div
+        className={`registration-review-candidate${selected === candidate.id ? ' is-selected' : ''}`}
+        key={candidate.id}
+        onClick={() => { if (!busy && !stale) { setSelected(candidate.id); setError(undefined); } }}
+      >
+        <div className="registration-review-candidate-head">
+          <Radio value={candidate.id}>{text.candidate(index + 1)}</Radio>
+          <div className="registration-review-details">
+            <span>{text.signs(...candidate.signs)}</span>
+            <span>{text.offset(...candidate.offset)}</span>
+            <span>{text.overlap((candidate.overlap_fraction * 100).toFixed(1))}</span>
+          </div>
         </div>
-        <a href={registrationPreviewPath(projectId, candidate.preview)} target="_blank" rel="noreferrer">
+        <a href={registrationPreviewPath(projectId, candidate.preview)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
           <img src={registrationPreviewPath(projectId, candidate.preview)} alt={text.candidate(index + 1)} />
         </a>
       </div>)}

@@ -1,10 +1,10 @@
 import {Button, Collapse, Typography} from 'antd';
-import {RegistrationReviewStatus} from './RegistrationReviewDialog';
 import {CheckCircleFilled, SettingOutlined} from '@ant-design/icons';
 import {apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
 import type {Registration, Report, Source, SpatialMapping} from '../types';
 import {limitationLabel, methodLabel, qualityLabel} from '../utils';
+import {InfoHint} from './InfoHint';
 
 export function WorkbenchReportView({
   projectId,
@@ -36,6 +36,7 @@ export function WorkbenchReportView({
   const artifact = report.validation_artifacts?.find((item) => item.includes('pre_after_overlay'));
   const pitArtifact = report.validation_artifacts?.find((item) => item.includes('after_burn_pits_overlay'));
   const regionArtifact = report.validation_artifacts?.find((item) => item.includes('lattice_fixed_regions'));
+  const notes = report.limitations.map((item) => limitationLabel(item, language));
 
   return (
     <div className="wb-report-view">
@@ -43,7 +44,7 @@ export function WorkbenchReportView({
         <div className={`report-summary-icon${mappingSuccess ? ' is-success' : ' is-warning'}`}>
           {mappingSuccess ? <CheckCircleFilled /> : <SettingOutlined />}
         </div>
-        <div>
+        <div className="report-summary-body">
           {!mappingSuccess && (
             <strong>
               <TranslatedText text={t.workbench.suggestReview} />
@@ -53,12 +54,24 @@ export function WorkbenchReportView({
             <TranslatedText text={qualityLabel(mapping?.quality, language)} />
           </span>
         </div>
+        {notes.length > 0 && (
+          <InfoHint
+            title={t.workbench.limitationsTab}
+            content={notes}
+            label={t.workbench.limitationsTab}
+            placement="bottomRight"
+            className="report-summary-info"
+          />
+        )}
       </div>
 
-      {mapping?.registration_review && <section>
-        <RegistrationReviewStatus review={mapping.registration_review} />
-        <Button onClick={onReviewRegistration}>{t.registrationReview.open}</Button>
-      </section>}
+      {mapping?.registration_review && (
+        <div className="report-review-action">
+          <Button size="small" block onClick={onReviewRegistration}>
+            {t.registrationReview.open}
+          </Button>
+        </div>
+      )}
 
       <div className="report-metrics wb-report-metrics">
         <div>
@@ -152,19 +165,6 @@ export function WorkbenchReportView({
                   </Typography.Text>
                 )}
               </div>
-            ),
-          },
-          {
-            key: 'limitations',
-            label: t.workbench.limitationsTab,
-            children: (
-              <ul className="report-limitations">
-                {report.limitations.map((item) => (
-                  <li key={item}>
-                    <TranslatedText text={limitationLabel(item, language)} />
-                  </li>
-                ))}
-              </ul>
             ),
           },
         ]}

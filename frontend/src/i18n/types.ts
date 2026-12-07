@@ -46,6 +46,8 @@ export interface Translations {
     newProject: string;
     uploadTitle: string;
     uploadDesc: string;
+    uploadInfoLabel: string;
+    uploadDetails: string[];
     projectNamePlaceholder: string;
     rolePre: string;
     roleAfter: string;
@@ -55,7 +57,6 @@ export interface Translations {
     optimizedSaving: (percent: number) => string;
     sbdExtractionSummary: (sourceMb: string, resultMb: string) => string;
     pngOptimizationSummary: (originalMb: string, optimizedMb: string) => string;
-    pngOptimizationSkipped: string;
     sessionDetectedTitle: string;
     sessionLegacy: string;
     sessionMatched: string;
@@ -72,7 +73,6 @@ export interface Translations {
     tiffChannelModeFixed: string;
     tiffChannelOption: (index: number, name?: string | null) => string;
     tiffAutoDetected: (index: number, name?: string | null) => string;
-    tiffConversionNotice: string;
     uploadStatusUploadingChunk: (filename: string, index: number, total: number) => string;
     uploadStatusCancelled: string;
     uploadStatusAssembling: string;
@@ -81,6 +81,8 @@ export interface Translations {
     uploadStatusComplete: string;
     uploadStatusIncomplete: string;
     uploadProgressPercent: (percent: number) => string;
+    assemblyProgressPercent: (percent: number) => string;
+    assemblyFileCount: (completed: number, total: number) => string;
     btnStartUpload: string;
     btnUploadComplete: string;
     btnPauseUpload: string;
@@ -88,9 +90,6 @@ export interface Translations {
     btnCancelUpload: string;
     btnCancelExtract: string;
     btnLoadDemo: string;
-    featureIntegrity: string;
-    featureMapping: string;
-    featurePersistence: string;
     animSelected: string;
     animReading: string;
     animValidating: string;
@@ -159,15 +158,13 @@ export interface Translations {
   registrationReview: {
     title: string;
     open: string;
-    guidance: string;
+    infoLabel: string;
+    guidanceBoth: string;
+    guidanceDirection: string;
+    guidanceOffset: string;
+    guidanceConfirmed: string;
+    guidanceResolved: string;
     evidence: string;
-    directionResolved: string;
-    directionPending: string;
-    offsetResolved: string;
-    offsetPending: string;
-    geometryPassed: string;
-    geometryFailed: string;
-    userConfirmed: string;
     truncated: string;
     empty: string;
     later: string;
@@ -179,6 +176,8 @@ export interface Translations {
     signs: (x: number, y: number) => string;
     offset: (x: number, y: number) => string;
     overlap: (value: string) => string;
+    legendBoundary: string;
+    legendSpots: string;
   };
   workbench: {
     viewMode: string;
