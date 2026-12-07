@@ -44,7 +44,7 @@ def structural_marker_registration(
     """
     if len(source_markers) < 2 or len(target_markers) != 2:
         return None
-    scale = min(1.0, 1800 / target.shape[1])
+    scale = min(1.0, 1800 / max(target.shape))
     width, height = max(1, round(target.shape[1] * scale)), max(1, round(target.shape[0] * scale))
     small = cv2.resize(target, (width, height), interpolation=cv2.INTER_AREA)
     target_edges = _structure(small)
@@ -87,7 +87,7 @@ def structural_marker_registration(
         return key, coverage
 
     candidates = []
-    for first, second in combinations(source_markers[:12], 2):
+    for first, second in combinations(source_markers[:24], 2):
         source_anchors = np.array([first["centre"], second["centre"]], dtype=float)
         source_size = np.mean([np.sqrt(cv2.contourArea(item["corners"].astype(np.float32)))
                                for item in (first, second)])
@@ -104,7 +104,7 @@ def structural_marker_registration(
                 if selected is None:
                     continue
                 _, valid, score = evaluate(seed)
-                if np.count_nonzero(valid) < np.count_nonzero(mask) * .9:
+                if np.count_nonzero(valid) < np.count_nonzero(mask) * .75:
                     continue
                 candidates.append((score, seed, source_anchors, paired, selected, reflected))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -131,7 +131,7 @@ def structural_marker_registration(
         movement = np.linalg.norm(transform_points(proposal, source_anchors) - paired, axis=1)
         if (np.linalg.det(correction[:2, :2]) > 0 and np.all((singular > .85) & (singular < 1.15))
                 and movement.max() <= target_size * .35 and proposed_score >= score
-                and np.count_nonzero(proposed_valid) >= np.count_nonzero(mask) * .9
+                and np.count_nonzero(proposed_valid) >= np.count_nonzero(mask) * .75
                 and region(proposal) is not None):
             matrix, edges, valid, score = proposal, proposed_edges, proposed_valid, proposed_score
             refined = True

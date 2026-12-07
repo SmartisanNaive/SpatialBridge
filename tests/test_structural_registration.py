@@ -84,3 +84,23 @@ def test_duplicate_regions_reject_ambiguous_structural_match():
     world, raster = points()
     result = structural_marker_registration(source, source[:360].copy(), markers, markers[:2], world, raster)
     assert result is None
+
+
+def test_vertical_strip_and_many_board_markers_are_resolved():
+    source, markers = scene()
+    decoy_markers = [
+        {"centre": np.array([20.0 + i * 10, 20.0]), "corners": np.array([[15.0 + i * 10, 15.0], [25.0 + i * 10, 15.0], [25.0 + i * 10, 25.0], [15.0 + i * 10, 25.0]])}
+        for i in range(12)
+    ]
+    all_markers = decoy_markers + markers
+    matrix = np.array([[0., -1., 359.], [1., 0., 0.], [0., 0., 1.]])
+    # Transpose into a vertical strip (height > width) via 90-deg rotation
+    target = cv2.warpPerspective(source, matrix, (360, 1000))
+    target_markers = [{"centre": transform_points(matrix, item["centre"][None])[0],
+                       "corners": transform_points(matrix, item["corners"])} for item in markers[:2]]
+    world, raster = points()
+    result = structural_marker_registration(source, target, all_markers, target_markers, world, raster)
+    assert result is not None
+    _, metric = result
+    assert metric["primary_raster"] == 1
+    assert metric["primary_coverage"] == 1.0

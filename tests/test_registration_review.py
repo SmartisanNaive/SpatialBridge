@@ -90,8 +90,12 @@ def test_general_lattice_offers_candidates_then_validates_explicit_confirmation(
     confirmed = fit_optical_lattice(np.asarray(image), 1., 20., original, raster, world, matrix, 0,
                                     selected_candidate=selected)
     assert confirmed["registration_review"]["selected_id"] == selected["id"]
+    assert not confirmed["registration_review"]["direction_resolved"]
+    assert confirmed["registration_review"]["integer_offset_resolved"]
     assert confirmed["direction_validation"]["resolved"]
     assert confirmed["direction_validation"]["integer_offset_resolved"]
+    assert confirmed["direction_validation"]["confirmation_source"] == "user"
+    assert not confirmed["direction_validation"]["algorithm_resolved"]
     assert confirmed["optical_validation"]["passed"]
     assert "user-confirmed" in confirmed["direction_validation"]["evidence"]
 
@@ -140,8 +144,10 @@ def test_actual_candidate_api_recalculates_and_persists_reselection(tmp_path):
             review = mapping["registration_review"]
             assert review["selected_id"] == candidate["id"]
             assert review["source_revision"] == initial["revision"]
+            assert not review["direction_resolved"]
             assert review["geometry_passed"]
             assert mapping["status"] == "calibrated"
+            assert "人工确认候选" in mapping["quality"]
             assert mapping["direction_validation"]["signs"] == candidate["signs"]
             cache_paths.add(mapping["spot_cache"])
             assert (project_dir / mapping["spot_cache"]).is_file()
@@ -154,3 +160,35 @@ def test_actual_candidate_api_recalculates_and_persists_reselection(tmp_path):
             assert len(diagnostics) == 1
             assert diagnostics[0].startswith(mapping["spot_cache"].rsplit("/", 1)[0] + "/")
     assert len(cache_paths) == 2
+
+
+def test_fit_optical_lattice_supports_tilted_dark_pits_and_axis_swap():
+    original = np.array([[row, column] for row in range(14) for column in range(36)], dtype=float)
+    world = original * 20.0
+    raster = np.zeros(len(original), dtype=int)
+    angle = np.deg2rad(22.0)
+    cos_a, sin_a = np.cos(angle), np.sin(angle)
+    # 90-deg swapped + 22-deg tilted grid with dark pits on bright background
+    rot = np.array([[cos_a, -sin_a], [sin_a, cos_a]])
+    scale_mat = rot @ np.array([[1.0, 0.0], [0.0, 1.0]])
+    base_matrix = np.eye(3)
+    base_matrix[:2, :2] = scale_mat
+    base_matrix[:2, 2] = [300.0, 350.0]
+    image = np.full((1200, 1400), 190, dtype=np.uint8)
+    for row, col in original:
+        pt = scale_mat @ np.array([row * 20.0, col * 20.0]) + np.array([300.0, 350.0])
+        x, y = int(round(pt[0])), int(round(pt[1]))
+        image[y - 4:y + 5, x - 4:x + 5] = 70
+    fitted = fit_optical_lattice(
+        image, 1.0, 20.0, original, raster, world, base_matrix, 0,
+        seed_direction_resolved=True,
+    )
+    assert fitted is not None
+    assert fitted["direction_validation"]["resolved"]
+    assert fitted["optical_validation"]["passed"]
+    assert fitted["topology"].get("axes_swapped") is True
+
+    # Ensure _estimate_lattice_angle handles large (>4000) point clouds without non-contiguous slice errors
+    from spatialbridge.lattice import _estimate_lattice_angle
+    large_grid = np.array([[c * 20.0, r * 20.0] for r in range(70) for c in range(70)], dtype=np.float32)
+    assert abs(_estimate_lattice_angle(large_grid, 20.0)) < 1e-3

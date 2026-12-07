@@ -34,7 +34,7 @@ SpatialBridge 读取 SBD 的逐点坐标和 normalization 值，建立 `SBD worl
 
 工作台首次遇到未解决的候选版本会弹出选择框，不默认选中第一项；之后也可从配准报告打开。确认时提交 `candidate_id` 和 `revision`，后端核对当前候选并在单任务队列中重算。新点位缓存、验证图和报告在独立目录生成，成功后检查原报告仍为当前版本再保存；失败时保留原结果，过期或重复请求返回 409。
 
-方向、整数偏移和几何验证分别展示。人工选择记录为 `selected_id` 及方向证据中的 `user-confirmed`，几何留出集、分区误差和折叠检查仍独立执行；几何验证失败时继续保持警告。用户确认记录其选择，绝对点位身份仍需结合可辨认的边界、缺口或采集记录判断。
+方向、整数偏移与几何拟合分别展示。`registration_review` 中的 `direction_resolved` 与 `integer_offset_resolved` 始终保留算法自动判定的结果；人工选择记录为 `selected_id` 及 `direction_validation.confirmation_source = "user"`，报告文案也会明确标注“已按人工确认候选建立全幅网格”，不将人工确认伪装为算法自动证明。几何留出集、分区误差和折叠检查仍独立执行；几何拟合失败时继续保持警告。
 
 ## 热图
 

@@ -34,6 +34,30 @@ def _stats(values: np.ndarray) -> dict[str, float]:
             "p99_px": float(np.percentile(finite, 99))}
 
 
+def _estimate_lattice_angle(values: np.ndarray, pitch: float) -> float:
+    """Estimate dominant 4-fold lattice axis angle in [-pi/4, pi/4)."""
+    if len(values) < 24 or pitch <= 0:
+        return 0.0
+    sample = np.ascontiguousarray(values[::max(1, len(values) // 4000)], dtype=np.float32)
+    tree = cv2.flann_Index(sample, dict(algorithm=1, trees=4))
+    neighbours, errors = tree.knnSearch(sample, min(5, len(sample)), params={"checks": 32})
+    low, high = (pitch * 0.75) ** 2, (pitch * 1.25) ** 2
+    vectors = []
+    for col in range(1, neighbours.shape[1]):
+        valid = (errors[:, col] >= low) & (errors[:, col] <= high)
+        if valid.any():
+            vectors.append(sample[neighbours[valid, col]] - sample[valid])
+    if not vectors:
+        return 0.0
+    deltas = np.vstack(vectors)
+    angles = np.arctan2(deltas[:, 1], deltas[:, 0])
+    cos4 = float(np.mean(np.cos(4.0 * angles)))
+    sin4 = float(np.mean(np.sin(4.0 * angles)))
+    if np.hypot(cos4, sin4) < 0.25:
+        return 0.0
+    return float(np.arctan2(sin4, cos4) / 4.0)
+
+
 def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """Connect near-axis neighbours, allowing one or two missing nodes.
 
@@ -46,10 +70,14 @@ def trace_lattice(points: np.ndarray, pitch: float) -> tuple[np.ndarray, np.ndar
         return values[:0], np.empty((0, 2), dtype=np.int32), {"component_count": 0, "connected_count": 0,
                                                                "cycle_conflicts": 0}
     cv2.setRNGSeed(0)
+    angle = _estimate_lattice_angle(values, float(pitch))
+    cos_a, sin_a = float(np.cos(angle)), float(np.sin(angle))
+    v_vec = [float(pitch) * cos_a, float(pitch) * sin_a]
+    u_vec = [-float(pitch) * sin_a, float(pitch) * cos_a]
     tree = cv2.flann_Index(values, dict(algorithm=1, trees=4))
     edges: list[tuple[float, int, int, int, int]] = []
-    # u is row (up is negative image y), v is column (right is positive x).
-    for vector, step in (([pitch, 0.0], (0, 1)), ([0.0, pitch], (-1, 0))):
+    # u is row (up is negative rotated y), v is column (right is positive rotated x).
+    for vector, step in ((v_vec, (0, 1)), (u_vec, (-1, 0))):
         for distance in (1, 2, 3):
             targets = values + np.asarray(vector, np.float32) * distance
             neighbours, errors = tree.knnSearch(targets, 1, params={"checks": 48})
@@ -416,20 +444,30 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     if gray.ndim != 2:
         return None
     background = cv2.boxFilter(gray, -1, (kernel, kernel))
-    binary = ((gray - background) > 5).astype(np.uint8)
-    count, _, stats, centres = cv2.connectedComponentsWithStats(binary, 8)
-    if count <= 1:
-        return None
-    stats, centres = stats[1:], centres[1:]
-    area, width, height = stats[:, 4], stats[:, 2], stats[:, 3]
-    keep = (area > small_pitch ** 2 * .10) & (area < small_pitch ** 2 * .80) & \
-        (width > small_pitch * .25) & (width < small_pitch * 1.3) & \
-        (height > small_pitch * .25) & (height < small_pitch * 1.3) & \
-        (width / np.maximum(height, 1) > .5) & (width / np.maximum(height, 1) < 2)
-    optical_points, optical_indices, topology = trace_lattice(centres[keep] / max(scale, 1e-9), pitch)
+    diff = gray - background
     minimum_nodes = max(120, int(len(original_primary) * .25))
-    if len(optical_points) < minimum_nodes or topology.get("cycle_conflicts", 1):
+    best_trace = None
+    for polarity_diff in (diff, -diff):
+        binary = (polarity_diff > 5).astype(np.uint8)
+        count, _, stats, centres = cv2.connectedComponentsWithStats(binary, 8)
+        if count <= 1:
+            continue
+        stats, centres = stats[1:], centres[1:]
+        area, width, height = stats[:, 4], stats[:, 2], stats[:, 3]
+        keep = (area > small_pitch ** 2 * .10) & (area < small_pitch ** 2 * .80) & \
+            (width > small_pitch * .25) & (width < small_pitch * 1.3) & \
+            (height > small_pitch * .25) & (height < small_pitch * 1.3) & \
+            (width / np.maximum(height, 1) > .5) & (width / np.maximum(height, 1) < 2)
+        if int(keep.sum()) < minimum_nodes:
+            continue
+        pts, idx, topo = trace_lattice(centres[keep] / max(scale, 1e-9), pitch)
+        if len(pts) < minimum_nodes or topo.get("cycle_conflicts", 1):
+            continue
+        if best_trace is None or len(pts) > len(best_trace[0]):
+            best_trace = (pts, idx, topo)
+    if best_trace is None:
         return None
+    optical_points, optical_indices, topology = best_trace
     predicted_original = None
     if seed_direction_resolved:
         original_to_image = np.linalg.lstsq(
@@ -440,12 +478,28 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
         if np.isfinite(original_to_image).all() and abs(np.linalg.det(original_to_image)) > 1e-9:
             predicted_original = transform_points(np.linalg.inv(original_to_image), optical_points)
     alignment = match_outline(optical_indices, original_primary, predicted_original)
+    if alignment is None or alignment["overlap_fraction"] < .97 or (
+        predicted_original is not None and not alignment["optical_prior_used"]
+    ):
+        swapped_indices = optical_indices[:, ::-1]
+        swapped = match_outline(swapped_indices, original_primary, predicted_original)
+        if swapped is not None and (
+            alignment is None
+            or swapped["overlap_fraction"] > alignment["overlap_fraction"] + 1e-6
+            or (abs(swapped["overlap_fraction"] - alignment["overlap_fraction"]) <= 1e-6
+                and swapped["optical_prior_used"] and not alignment["optical_prior_used"])
+        ):
+            alignment = swapped
+            optical_indices = swapped_indices
+            topology = {**topology, "axes_swapped": True}
     if alignment is None or alignment["overlap_fraction"] < .97:
         return None
+    algo_direction_resolved = bool(alignment["orientation_resolved"])
+    algo_offset_resolved = bool(alignment["integer_offset_resolved"])
     direction = {
-        "resolved": bool(alignment["orientation_resolved"]), "signs": alignment["signs"],
+        "resolved": algo_direction_resolved, "signs": alignment["signs"],
         "integer_offset": alignment["offset"], "margin_nodes": alignment["orientation_margin_nodes"],
-        "integer_offset_resolved": bool(alignment["integer_offset_resolved"]),
+        "integer_offset_resolved": algo_offset_resolved,
         "integer_offset_margin_nodes": alignment["integer_offset_margin_nodes"],
         "offset_bounds": alignment["offset_bounds"], "evidence": alignment["direction_evidence"],
     }
@@ -471,10 +525,16 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
             raise ValueError("配准候选已变化，请重新打开候选预览")
         alignment = {**alignment, "signs": chosen["signs"], "offset": chosen["offset"],
                      "overlap_fraction": chosen["overlap_fraction"]}
-        direction.update({"resolved": True, "signs": chosen["signs"], "integer_offset": chosen["offset"],
-                          "integer_offset_resolved": True, "evidence": "user-confirmed candidate; geometry validated separately"})
+        direction.update({
+            "resolved": True, "signs": chosen["signs"], "integer_offset": chosen["offset"],
+            "integer_offset_resolved": True,
+            "confirmation_source": "user",
+            "algorithm_resolved": algo_direction_resolved,
+            "algorithm_integer_offset_resolved": algo_offset_resolved,
+            "evidence": "user-confirmed candidate; geometry validated separately",
+        })
     details.update({"direction_validation": direction, "outline_alignment": alignment, "topology": topology})
-    if total > 1 or not direction["resolved"]:
+    if total > 1 or not algo_direction_resolved:
         for candidate in candidates:
             candidate_indices = optical_indices * np.asarray(candidate["signs"]) + np.asarray(candidate["offset"])
             # Preview geometry is fitted to observed image points; candidate
@@ -486,8 +546,8 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
             coefficients = np.linalg.lstsq(np.c_[candidate_world, np.ones(len(candidate_world))], optical_points, rcond=None)[0]
             candidate["world_to_after"] = np.vstack([coefficients.T, [0.0, 0.0, 1.0]]).tolist()
         details["registration_review"] = {
-            "candidates": candidates, "direction_resolved": direction["resolved"],
-            "integer_offset_resolved": direction["integer_offset_resolved"],
+            "candidates": candidates, "direction_resolved": algo_direction_resolved,
+            "integer_offset_resolved": algo_offset_resolved,
             "geometry_passed": False, "truncated": total > len(candidates),
             **({"selected_id": selected_candidate["id"]} if selected_candidate is not None else {}),
         }

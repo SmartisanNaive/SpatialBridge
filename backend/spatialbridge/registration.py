@@ -221,6 +221,23 @@ def find_inputs(source_dir: Path, input_manifest: list[dict[str, Any]] | None = 
     board_files = sorted([*board_dir.glob("*.tif"), *board_dir.glob("*.tiff")])
     heatmap_dir = source_dir / "MALDI-hotmap"
     heatmaps = sorted([*heatmap_dir.glob("*.png"), *heatmap_dir.glob("*.tif"), *heatmap_dir.glob("*.tiff")]) if heatmap_dir.is_dir() else []
+    if pre is None and after is None and not micro.is_dir() and source_dir.is_dir():
+        top_images = [
+            item for item in sorted(source_dir.iterdir())
+            if item.is_file() and not item.name.startswith(".") and item.suffix.lower() in {".png", ".tif", ".tiff"}
+        ]
+        after = _find_microscopy_file(source_dir, (), ("after", "post"))
+        pre = _find_microscopy_file(source_dir, (), ("pre", "before"))
+        if after is not None and pre is None:
+            remaining = [item for item in top_images if item != after]
+            if len(remaining) == 1:
+                pre = remaining[0]
+        elif pre is not None and after is None:
+            remaining = [item for item in top_images if item != pre]
+            if len(remaining) == 1:
+                after = remaining[0]
+        if not maldi_files:
+            maldi_files = sorted(item for item in source_dir.glob("*.sbd") if not item.name.startswith("."))
     if pre is None or after is None:
         missing = [name for name, found in [("pre-madle", pre), ("after-madle", after)] if found is None]
         raise RegistrationError("Expected pre-madle and after-madle microscopy images (.png/.tif): " + ", ".join(missing))
@@ -760,7 +777,12 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
         calibration_version = spatial_mapping.get("calibration_version", "旧版")
         if spatial_mapping.get("status") == "calibrated" and spatial_mapping.get("coordinate_model"):
             model = spatial_mapping["coordinate_model"]
-            model_text = f"全幅光学网格已按 {model.get('model_type')} degree {model.get('degree')} 拟合，校准版本 {calibration_version}。"
+            if (spatial_mapping.get("registration_review") or {}).get("selected_id"):
+                model_text = f"全幅光学网格已按人工确认候选及 {model.get('model_type')} degree {model.get('degree')} 拟合，校准版本 {calibration_version}。"
+            else:
+                model_text = f"全幅光学网格已按 {model.get('model_type')} degree {model.get('degree')} 拟合，校准版本 {calibration_version}。"
+        elif (spatial_mapping.get("registration_review") or {}).get("geometry_passed") and not (spatial_mapping.get("registration_review") or {}).get("selected_id"):
+            model_text = f"{spatial_mapping.get('quality', '几何拟合已通过，但网格身份待确认')}。"
         else:
             model_text = "矩阵坐标链可回算，但全幅图像身份/几何验证未通过，当前结果需复核。"
         limitations = [f"SBD raster {primary_raster} 的坐标链已通过板图→热图→显微图和 OriginalCoordinates 一致性验证。",

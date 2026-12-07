@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from .lattice import evaluate_coordinate_model, fit_optical_lattice
 from .registration import (
@@ -1226,29 +1226,38 @@ def _write_registration_review(project_dir: Path, prepared: dict[str, Any], worl
     artifact_dir = project_dir / "validation"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     artifacts = []
+    corner_labels = ("Top-Left", "Top-Right", "Bottom-Left", "Bottom-Right")
     for candidate in candidates:
         matrix = np.asarray(candidate["world_to_after"], dtype=float)
         points = transform_points(matrix, world) * scale
         hull = cv2.convexHull(points.astype(np.float32)).reshape(-1, 2)
-        page = Image.new("RGB", (1536, 452), "white")
-        draw = ImageDraw.Draw(page)
-        draw.text((12, 10), f"Signs {candidate['signs']} | integer offset {candidate['offset']}", fill="black")
+        canvas = np.full((452, 1536, 3), 248, dtype=np.uint8)
         for index, centre in enumerate(windows):
             left, top = np.rint(centre - 96).astype(int)
             crop = Image.fromarray(image).crop((left, top, left + 192, top + 192)).convert("RGB")
-            crop_draw = ImageDraw.Draw(crop)
-            outline = [tuple(point) for point in hull - [left, top]]
-            crop_draw.line(outline + [outline[0]], fill="black", width=3)
-            crop_draw.line(outline + [outline[0]], fill="white", width=1)
+            tile = cv2.cvtColor(
+                np.asarray(crop.resize((384, 384), Image.Resampling.NEAREST), dtype=np.uint8),
+                cv2.COLOR_RGB2BGR,
+            )
+            outline = np.round((hull - [left, top]) * 2.0).astype(np.int32)
+            # High-contrast orange boundary with dark halo so it reads clearly on both dark pits and bright crystals.
+            cv2.polylines(tile, [outline], True, (18, 22, 24), 4, cv2.LINE_AA)
+            cv2.polylines(tile, [outline], True, (0, 125, 255), 2, cv2.LINE_AA)
             local = points - [left, top]
             visible = local[(local[:, 0] >= 0) & (local[:, 0] < 192) &
                             (local[:, 1] >= 0) & (local[:, 1] < 192)]
             for x, y in visible:
-                crop_draw.ellipse((x-1.5, y-1.5, x+1.5, y+1.5), outline="white", width=1)
-            page.paste(crop.resize((384, 384), Image.Resampling.NEAREST), (index * 384, 40))
-        ImageDraw.Draw(page).text((12, 433), "Same four image windows; outlines show candidate acquisition boundaries.", fill="black")
+                pt = (int(round(x * 2.0)), int(round(y * 2.0)))
+                cv2.circle(tile, pt, 4, (18, 22, 24), 2, cv2.LINE_AA)
+                cv2.circle(tile, pt, 4, (165, 230, 0), 1, cv2.LINE_AA)
+            x0 = index * 384
+            canvas[44:428, x0:x0 + 384] = tile
+            if index > 0:
+                cv2.line(canvas, (x0, 44), (x0, 428), (248, 248, 248), 2)
+            cv2.putText(canvas, corner_labels[index], (x0 + 10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (56, 74, 68), 1, cv2.LINE_AA)
         relative = f"validation/registration-{review['revision']}-{candidate['id']}.jpg"
-        page.save(project_dir / relative, quality=90)
+        Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)).save(project_dir / relative, quality=92)
         candidate["preview"] = relative
         artifacts.append(relative)
     return artifacts
@@ -1638,9 +1647,19 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     status = "calibrated" if best["consistency"]["global"]["p95_px"] <= 1.0 and \
         coordinate_validation["world_chain_pre_vs_after_px"]["p95_px"] <= 1.0 and geometry_passed and identity_passed else "warning"
     calibration_version = coordinate_model.get("calibration_version") if coordinate_model else "legacy-seed-candidate"
-    quality = (f"全幅网格方向与几何验证通过；统一 coordinate_model degree {coordinate_model.get('degree')} 已启用"
-               if status == "calibrated" and coordinate_model else
-               "坐标链可回算，但全幅图像身份/几何验证未通过，当前结果需复核")
+    user_confirmed = bool((registration_review or {}).get("selected_id"))
+    if status == "calibrated" and coordinate_model:
+        if user_confirmed:
+            quality = f"已按人工确认候选建立全幅网格（几何拟合通过）；统一 coordinate_model degree {coordinate_model.get('degree')} 已启用"
+        else:
+            quality = f"全幅网格方向与几何验证通过；统一 coordinate_model degree {coordinate_model.get('degree')} 已启用"
+    elif geometry_passed and not identity_passed and registration_review and not user_confirmed:
+        dir_ok = bool(registration_review.get("direction_resolved"))
+        off_ok = bool(registration_review.get("integer_offset_resolved"))
+        pending = "方向和整数偏移" if not dir_ok and not off_ok else ("方向" if not dir_ok else "整数偏移")
+        quality = f"坐标链与几何拟合通过，但网格{pending}待人工确认"
+    else:
+        quality = "坐标链可回算，但全幅图像身份/几何验证未通过，当前结果需复核"
     mapping = {
         "available": True,
         "status": status,

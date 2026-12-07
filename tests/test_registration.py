@@ -112,6 +112,23 @@ def test_find_inputs_only_requires_the_two_microscopy_pngs(tmp_path):
     assert inputs["heatmaps"] == []
 
 
+def test_find_inputs_supports_flat_dataset_directory_with_post_hint(tmp_path):
+    pre = tmp_path / "1202-S1-series.tif"
+    after = tmp_path / "1203-S1-PostMALDI.tif"
+    sbd = tmp_path / "20261203-batch1.sbd"
+    Image.new("L", (12, 8)).save(pre)
+    Image.new("L", (12, 8)).save(after)
+    sbd.write_bytes(b"placeholder")
+
+    inputs = find_inputs(tmp_path)
+
+    assert inputs["pre"] == pre
+    assert inputs["after"] == after
+    assert inputs["maldi_data"] == sbd
+    assert inputs["board_files"] == []
+    assert inputs["heatmaps"] == []
+
+
 def test_find_inputs_prefers_an_uploaded_manifest_with_arbitrary_names(tmp_path):
     pre = tmp_path / "before-image.png"
     after = tmp_path / "after-image.png"
