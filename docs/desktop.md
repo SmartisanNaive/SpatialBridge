@@ -19,7 +19,7 @@ Electron 启动内置后端并等待带实例标识的健康检查后打开页�
 
 ## 本地开发与打包
 
-桌面端需在对应目标平台原生打包（macOS arm64、Windows x64），因为 Python 科学计算依赖包含本机动态库。
+桌面端需在对应目标平台原生打包（macOS arm64 / x64、Windows x64），因为 Python 科学计算依赖包含本机动态库。Intel Mac 安装包需在 Intel Mac 上构建，不能只在 Apple Silicon 上修改 Electron 的目标架构。
 
 环境依赖：Python 3.11+、uv、Bun 1.4.4；electron-builder 打包需 Node.js 22.12+（推荐 22 LTS）。在仓库根目录执行：
 
@@ -48,6 +48,8 @@ uv run python scripts/smoke-desktop-backend.py
 ```bash
 # macOS Apple Silicon
 bun run --cwd frontend desktop:pack --mac --arm64
+# macOS Intel（在 Intel Mac 上运行）
+bun run --cwd frontend desktop:pack --mac --x64
 # Windows x64
 bun run --cwd frontend desktop:pack --win --x64
 ```
@@ -58,7 +60,7 @@ bun run --cwd frontend desktop:pack --win --x64
 
 ## GitHub Actions 与发布
 
-[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、`v*` 标签推送和手动触发时运行打包（`main` 分支合入由常规 CI 负责测试和容器发布，以免合入后打标签重复构建）。打包产物作为 Actions artifacts 保存 14 天，推送 `v*` 标签且双平台构建与冒烟检查均通过后才会创建或更新 GitHub Release。
+[Desktop workflow](../.github/workflows/desktop.yml) 在 PR、`v*` 标签推送和手动触发时运行打包（`main` 分支合入由常规 CI 负责测试和容器发布，以免合入后打标签重复构建）。构建矩阵包含 macOS Apple Silicon（`macos-15`）、macOS Intel（`macos-15-intel`）和 Windows x64（`windows-latest`），每项均原生构建 Python 后端并执行打包应用冒烟检查。打包产物作为 Actions artifacts 保存 14 天，推送 `v*` 标签且三项构建与冒烟检查均通过后才会创建或更新 GitHub Release。
 
 发版流程：
 
@@ -72,7 +74,7 @@ bun run --cwd frontend desktop:pack --win --x64
    git push origin v0.1.3
    ```
 
-4. 发布任务汇总双平台安装包与更新元数据，校验 SHA-512 并生成 `SHA256SUMS`，随后创建对应标签的 GitHub Release（重新运行同标签工作流会覆盖同名资产）。
+4. 发布任务汇总三项构建的安装包与更新元数据，将两种 Mac 架构的文件列表合并到 `latest-mac.yml`，校验 SHA-512 并生成 `SHA256SUMS`，随后创建对应标签的 GitHub Release（重新运行同标签工作流会覆盖同名资产）。
 
 发布任务仅向工作流授予 `contents: write`，使用仓库自动提供的 `GITHUB_TOKEN`。更新源在 `frontend/electron-builder.config.cjs` 中指向本仓库 GitHub Releases；如果 Fork 后自行发布，需同步修改该配置与 README 中的仓库链接。
 
