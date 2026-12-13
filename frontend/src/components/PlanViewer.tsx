@@ -29,7 +29,8 @@ interface Props {
   editingAnchorIndex?: number;
   focus?: PlanViewerFocus;
   footprint?: PlanPair;
-  regions?: PlanPoint[][];
+  idealOffsets?: PlanPoint[];
+  exportRegions?: PlanPoint[][];
   originals?: PlanPoint[][];
   cursorMode?: 'browse' | 'anchors' | 'targets' | 'move';
   onWindow?: (bounds: number[]) => void;
@@ -120,12 +121,12 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     }
   };
 
-  // Original template areas (dashed amber)
+  // Original template areas (dotted violet)
   if (props.originals?.length) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(246, 191, 98, 0.85)';
+    ctx.strokeStyle = '#d5afff';
     ctx.lineWidth = 1.25;
-    ctx.setLineDash([6, 4]);
+    ctx.setLineDash([2, 3]);
     for (const region of props.originals) {
       if (region.some(inBounds)) outline(region);
     }
@@ -165,19 +166,27 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     const p = props.targets[i];
     const row = props.records[i];
     if (!row || (!row.enabled && props.review)) continue;
-    const region = row.enabled ? props.regions?.[i] : undefined;
+    const ideal = row.enabled ? props.idealOffsets : undefined;
+    const region = row.enabled ? props.exportRegions?.[i] : undefined;
     const pointVisible = inBounds(p);
-    const regionVisible = region ? region.some(inBounds) : false;
-    if (!pointVisible && !regionVisible) continue;
+    if (!pointVisible && !region?.some(inBounds) &&
+        !ideal?.some(([dx, dy]) => inBounds([p[0] + dx, p[1] + dy]))) continue;
 
     const isSelected = i === props.selected;
     const isHovered = i === props.hoveredTarget;
     const isOut = props.valid?.[i] === false;
 
+    if (ideal) {
+      ctx.strokeStyle = '#f0faf6';
+      ctx.lineWidth = isSelected ? 2 : 1.25;
+      outline(ideal.map(([dx, dy]) => [p[0] + dx, p[1] + dy]));
+    }
     if (region) {
-      ctx.strokeStyle = isSelected ? '#ff98b3' : 'rgba(240, 250, 246, 0.88)';
-      ctx.lineWidth = isSelected ? 1.75 : 1;
+      ctx.strokeStyle = '#ffab50';
+      ctx.lineWidth = isSelected ? 2.25 : 1.5;
+      ctx.setLineDash([6, 4]);
       outline(region);
+      ctx.setLineDash([]);
     }
 
     if (row.enabled && props.footprint && pointVisible) {
@@ -367,7 +376,8 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     props.hoveredTarget,
     props.editingAnchorIndex,
     props.footprint,
-    props.regions,
+    props.idealOffsets,
+    props.exportRegions,
     props.originals,
   ]);
 

@@ -276,6 +276,7 @@ export interface TargetPlan {
 export interface PlanProjection {
   overlaps: number[];
   invalidRegions: number[];
+  idealOffsets: {pre: PlanPoint[]; board: PlanPoint[]} | null;
   prePolygons: PlanPoint[][];
   board: PlanPoint[];
   stage: PlanPoint[];

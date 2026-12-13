@@ -504,15 +504,14 @@
   border: 2px solid #22b080;
 }
 
-.swatch-export {
+.swatch-ideal, .swatch-export, .swatch-original {
+  width: 14px;
   border-radius: 2px;
   border: 1.5px solid #f0faf6;
 }
 
-.swatch-original {
-  border-radius: 2px;
-  border: 1.5px dashed #ce8621;
-}
+.swatch-export { border: 1.5px dashed #ffab50; }
+.swatch-original { border: 1.5px dotted #d5afff; }
 
 .plan-telemetry {
   display: flex;

@@ -97,7 +97,10 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [history, dispatch] = useReducer(editPlan, {plan: plan ?? initialPlan(info), past: [], future: []});
   const draft = history.plan;
   const [group, setGroup] = useState('');
-  const [showRegions, setShowRegions] = useState(true);
+  const [layers, setLayers] = useState({
+    targets: {ideal: true, exported: false},
+    export: {ideal: false, exported: true},
+  });
   const [showBeam, setShowBeam] = useState(true);
   const [showAnchors, setShowAnchors] = useState(false);
   const [saved, setSaved] = useState<TargetPlan>(draft);
@@ -517,6 +520,26 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     <Tag color="processing">CSV</Tag>
   ) : null;
 
+  const layerTab = activeTab === 'export' ? 'export' : 'targets';
+  const {ideal, exported} = layers[layerTab];
+  const changeLayer = (key: 'ideal' | 'exported', checked: boolean) => {
+    setLayers((prev) => ({...prev, [layerTab]: {...prev[layerTab], [key]: checked}}));
+  };
+  const idealSize = draft.side === null ? raster : [draft.side, draft.side];
+  const regionControls = info.names.mis && (
+    <>
+      <div className="plan-layers" aria-label={t.planning.layers}>
+        <Checkbox checked={ideal} onChange={(e) => changeLayer('ideal', e.target.checked)}>
+          {t.planning.legendIdealArea}{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
+        </Checkbox>
+        <Checkbox checked={exported} onChange={(e) => changeLayer('exported', e.target.checked)}>
+          {t.planning.legendExportArea}
+        </Checkbox>
+      </div>
+      <p className="plan-export-note">{idealSize ? t.planning.regionRounding : t.planning.noStep}</p>
+    </>
+  );
+
   return (
     <div className="planning-editor-shell">
       {msgContextHolder}
@@ -674,7 +697,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       targets={isBoard ? data?.board ?? [] : targets}
                       valid={data?.valid}
                       footprint={showBeam ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
-                      regions={activeTab === 'export' || showRegions ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
+                      idealOffsets={ideal ? data?.idealOffsets?.[role] : undefined}
+                      exportRegions={exported ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
                       originals={isBoard && ((activeTab !== 'export' && originals) || draft.append) ? info.outlines : undefined}
                       selected={selected}
                       hoveredTarget={hoveredTarget}
@@ -704,6 +728,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <span><i className="legend-swatch swatch-anchor" />{t.planning.legendLandmark}</span>
               <span><i className="legend-swatch swatch-teach" />{t.planning.legendTeach}</span>
               <span><i className="legend-swatch swatch-target" />{t.planning.legendTarget}</span>
+              <span><i className="legend-swatch swatch-ideal" />{t.planning.legendIdealArea}</span>
               <span><i className="legend-swatch swatch-export" />{t.planning.legendExportArea}</span>
               <span><i className="legend-swatch swatch-original" />{t.planning.legendOriginalArea}</span>
             </div>
@@ -898,8 +923,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   <div className="plan-layers" aria-label={t.planning.layers}>
                     <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
                     <Checkbox disabled={!info.names.mis} checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
-                    <Checkbox disabled={!info.names.mis} checked={showRegions} onChange={(e) => setShowRegions(e.target.checked)}>{t.planning.legendExportArea}</Checkbox>
                   </div>
+                  {regionControls}
                 </div>
                 {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
                 {outside.length > 0 && (
@@ -1132,9 +1157,12 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
             {activeTab === 'export' && (
               info.names.mis ? (
-                <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
-                  locateTarget={locateTarget} busy={busy} change={change} downloadExport={downloadExport}
-                  canExportCsv={canExportCsv} canExportMis={canExportMis} />
+                <div className="plan-tab-pane">
+                  <div className="plan-section-card">{regionControls}</div>
+                  <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
+                    locateTarget={locateTarget} busy={busy} change={change} downloadExport={downloadExport}
+                    canExportCsv={canExportCsv} canExportMis={canExportMis} />
+                </div>
               ) : <TemplateUpload busy={busy} onFile={attachTemplate} />
             )}
           </div>

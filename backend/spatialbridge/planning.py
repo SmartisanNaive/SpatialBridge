@@ -53,7 +53,8 @@ def automatic_pairs(pre: Path, board: Path, window: tuple | None, hints: tuple |
 def pixel_preview(pairs: list, targets: list, info: dict) -> dict:
     _, _, pixels = project_pixels(pairs, targets, info['pre'], info['board'])
     return dict(board=pixels.tolist(), valid=inside(pixels, info['board']).tolist(), stage=[],
-                overlaps=[], invalidRegions=[], prePolygons=[], polygons=[], regionsValid=False, footprints=None)
+                overlaps=[], invalidRegions=[], idealOffsets=None, prePolygons=[], polygons=[],
+                regionsValid=False, footprints=None)
 
 
 def python_script(template: Template, info: dict, plan) -> bytes:

@@ -88,11 +88,32 @@ def test_planning_round_trip(tmp_path):
         assert (tmp_path / 'plans' / key / 'mis.mis').read_bytes() == template
 
 
+def test_ideal_offsets_preserve_physical_size_before_export_rounding(tmp_path):
+    path = tmp_path / 'plate.mis'
+    path.write_bytes(TEMPLATE)
+    template = Template(path)
+    # The plate uses 2 µm/px. A 5 µm side spans 2.5 px before rounding.
+    pairs = [[[0, 0], [10, 20]], [[50, 0], [35, 20]], [[0, 50], [10, 45]]]
+    targets = [[20, 20], [41, 41]]
+    result = template.project(pairs, targets, [100, 100], [100, 100], None, None, (5, 5))
+    board = np.asarray(result['idealOffsets']['board'])
+    pre = np.asarray(result['idealOffsets']['pre'])
+    np.testing.assert_allclose(board.mean(axis=0), [0, 0], atol=1e-10)
+    np.testing.assert_allclose(np.ptp(board, axis=0), [2.5, 2.5])
+    np.testing.assert_allclose(pre, 2 * board)
+    np.testing.assert_equal(np.ptp(result['polygons'], axis=1), [[2, 2], [3, 3]])
+    np.testing.assert_allclose(np.ptp(result['prePolygons'], axis=1), [[4, 4], [6, 6]])
+    root = ET.fromstring(template.draft(result, (5, 5), False, 'T'))
+    for area, polygon in zip(root.findall('Area'), result['polygons'], strict=True):
+        assert [p.text for p in area.findall('Point')] == [f'{int(x)},{int(y)}' for x, y in polygon]
+
+
 def test_empty_template_custom_side(tmp_path):
     path = tmp_path / 'empty.bak'
     path.write_bytes(TEMPLATE)
     template = Template(path)
     result = template.project(PAIRS, [[20, 20]], [100, 100], [100, 100], 8, None, (20, 12))
+    np.testing.assert_allclose(np.ptp(result['idealOffsets']['board'], axis=0), [4, 4])
     area = ET.fromstring(template.draft(result, (20, 12), False, 'T')).find('Area')
     assert area.findtext('Method') == 'default.m'
     assert area.findtext('Point') == '28,42'
@@ -159,6 +180,7 @@ def test_legacy_plan_attach_and_reproduce_script(tmp_path):
         plan.update(pairs=PAIRS, confirmed=True, raster=[20, 12])
         preview = client.post(base + '/project/preview', json=plan).json()
         assert preview['board'][0] == pytest.approx([30, 40])
+        assert preview['idealOffsets'] is None
         assert preview['stage'] == [] and not preview['regionsValid']
         for kind in ('py', 'mis', 'csv'):
             assert client.post(base + '/project/' + kind, json=plan).json()['detail'] == 'unattached'

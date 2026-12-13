@@ -473,6 +473,8 @@ export interface Translations {
     legendLandmark: string;
     legendTeach: string;
     legendTarget: string;
+    legendIdealArea: string;
+    regionRounding: string;
     legendExportArea: string;
     legendOriginalArea: string;
     savePlan: string;

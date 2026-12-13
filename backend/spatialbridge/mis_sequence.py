@@ -119,7 +119,8 @@ class Template:
         optical, points, pixels = project_pixels(pairs, targets, pre, board)
         stage = transform_points(self.stage, pixels) if len(points) else points
         active = np.ones(len(points), dtype=bool) if enabled is None else np.asarray(enabled, dtype=bool)
-        result = dict(overlaps=[], invalidRegions=[], prePolygons=[], board=pixels.tolist(), stage=stage.tolist(), valid=inside(pixels, board).tolist(),
+        result = dict(overlaps=[], invalidRegions=[], prePolygons=[], idealOffsets=None,
+                      board=pixels.tolist(), stage=stage.tolist(), valid=inside(pixels, board).tolist(),
                       polygons=[], regionsValid=False, footprints=None)
         if diameter:
             result['overlaps'] = overlapping_spots(stage, active, diameter)
@@ -130,7 +131,12 @@ class Template:
         size = (side, side) if side is not None else raster
         if size and active.any():
             offsets = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * (np.asarray(size) / 2)
-            polygons = np.rint(pixels[:, None] + offsets @ np.linalg.inv(self.stage[:2, :2]).T)
+            # All targets share the same unrounded corner offsets under an affine map.
+            board_offsets = offsets @ np.linalg.inv(self.stage[:2, :2]).T
+            inverse_optical = np.linalg.inv(optical)
+            pre_offsets = board_offsets @ inverse_optical[:2, :2].T
+            result['idealOffsets'] = {'pre': pre_offsets.tolist(), 'board': board_offsets.tolist()}
+            polygons = np.rint(pixels[:, None] + board_offsets)
             edges = np.roll(polygons, -1, axis=1) - polygons
             turns = edges[:, :, 0] * np.roll(edges[:, :, 1], -1, axis=1) - \
                 edges[:, :, 1] * np.roll(edges[:, :, 0], -1, axis=1)
@@ -146,7 +152,7 @@ class Template:
             valid = convex & centered & ~duplicate & inside(polygons, board).all(axis=1)
             result['invalidRegions'] = np.flatnonzero(active & ~valid).tolist()
             result['regionsValid'] = not result['invalidRegions']
-            micro = transform_points(np.linalg.inv(optical), polygons.reshape(-1, 2))
+            micro = transform_points(inverse_optical, polygons.reshape(-1, 2))
             result['prePolygons'] = micro.reshape(-1, 4, 2).tolist()
             result['polygons'] = polygons.tolist()
         return result
