@@ -6,13 +6,14 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from spatialbridge.app import create_app
-from spatialbridge.planning import Template, select_hinted_markers
+from spatialbridge.planning import Template, automatic_pairs, select_hinted_markers
 
 
 TEMPLATE = b'''<ImagingSequence>
@@ -117,6 +118,43 @@ def test_empty_template_custom_side(tmp_path):
     area = ET.fromstring(template.draft(result, (20, 12), False, 'T')).find('Area')
     assert area.findtext('Method') == 'default.m'
     assert area.findtext('Point') == '28,42'
+
+
+def _ring_scene(tmp_path, variant):
+    # Two parallel tracks have identical geometry; only the grain distinguishes them.
+    rng = np.random.default_rng(42)
+    plate = np.full((800, 560), 30, dtype=np.uint8)
+    for x in (140, 420):
+        for y in (140, 660):
+            cv2.circle(plate, (x, y), 90, 175, -1)
+            if variant != 'plain':
+                plate[y-90:y+90, x-90:x+90] += rng.integers(0, 65, (180, 180), dtype=np.uint8)
+            cv2.rectangle(plate, (x-32, y-32), (x+32, y+32), 30, -1)
+    if variant == 'duplicate':
+        plate[:, :280] = plate[:, 280:]
+    crop = plate[:, 280:].copy()
+    if variant == 'one_end':
+        crop[:280] = plate[:280, :280]
+    micro = cv2.resize(255 - crop[::-1, ::-1].T, None, fx=2, fy=2)
+    board, pre = tmp_path / 'board.png', tmp_path / 'pre.png'
+    Image.fromarray(plate).save(board)
+    Image.fromarray(micro).save(pre)
+    return pre, board
+
+
+def test_auto_pairs_identify_reflected_inverted_plate_crop(tmp_path):
+    pre, board = _ring_scene(tmp_path, 'unique')
+    pairs = np.array(automatic_pairs(pre, board, None))
+    assert pairs.shape == (8, 2, 2)
+    expected = [559, 799] - (pairs[:, 0, ::-1] - .5) / 2
+    np.testing.assert_allclose(pairs[:, 1], expected, atol=4)
+
+
+@pytest.mark.parametrize('variant', ['duplicate', 'plain', 'one_end'])
+def test_auto_pairs_require_unique_texture_at_both_ends(tmp_path, variant):
+    pre, board = _ring_scene(tmp_path, variant)
+    with pytest.raises(ValueError, match='ambiguous'):
+        automatic_pairs(pre, board, None)
 
 
 def test_marker_hints_reject_repeated_and_distant_clicks():

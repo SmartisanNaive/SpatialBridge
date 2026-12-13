@@ -535,7 +535,7 @@ export const zh: Translations = {
     showOriginalAreas: (shown, total) => `显示模板原区域 (${shown}/${total})`,
     useCurrentPlateView: '仅使用板图当前视野内的标记',
     autoAlign: '自动配准',
-    autoAlignedNotice: (count) => `自动配准完成，共匹配 ${count} 组标记点`,
+    autoAlignedNotice: (count) => `已匹配 ${count} 对角点，请核对两端标记与样品方向。`,
     cancelPair: '取消配对',
     rePairBanner: (index) => `正在重新配对 A${index + 1}：请先点击显微图，再点击板图`,
     pendingPairBanner: (x, y) => `已选显微图 (${x}, ${y})，请点击板图对应位置`,

@@ -185,7 +185,7 @@ const messages: Record<string, [string, string]> = {
   unattached: ['请先补入同一块板的标定模板。', 'Attach the calibration template for this plate first.'],
   attached: ['已关联模板。请保存编辑并重新打开任务。', 'A template is already attached. Save and reopen the task.'],
   busy: ['当前任务正在处理中，请稍候再试。', 'This plan is currently processing. Please try again shortly.'],
-  ambiguous: ['板图包含多个标记，请在板图上指定两个对应标记。', 'Multiple markers detected. Choose two matching plate markers.'],
+  ambiguous: ['无法唯一匹配两端的圆环纹理，请在板图上指定两个对应标记。', 'No unique ring texture match at both ends. Select the two matching plate markers.'],
   markers: ['自动匹配失败。请调整板图范围或手动配对。', 'Automatic matching failed. Adjust the plate view or pair landmarks manually.'],
   degenerate: ['请在两幅图中选择至少三组不共线的对应点。', 'Choose at least three non-collinear landmark pairs.'],
   regions: ['请检查区域边长、采集方法和步长设置。', 'Check area size, acquisition method, and raster settings.'],

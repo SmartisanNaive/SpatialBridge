@@ -535,7 +535,7 @@ export const en: Translations = {
     showOriginalAreas: (shown, total) => `Show original template areas (${shown}/${total})`,
     useCurrentPlateView: 'Use markers in current plate view only',
     autoAlign: 'Auto-Align',
-    autoAlignedNotice: (count) => `Auto-alignment matched ${count} landmark pairs`,
+    autoAlignedNotice: (count) => `Matched ${count} corner pairs. Check both markers and sample orientation.`,
     cancelPair: 'Cancel pair',
     rePairBanner: (index) => `Re-pairing A${index + 1}: click the micrograph, then the plate`,
     pendingPairBanner: (x, y) => `Micrograph (${x}, ${y}) selected — click corresponding plate spot`,
