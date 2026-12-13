@@ -23,6 +23,7 @@ import {
   Undo2,
   Redo2,
   Crosshair,
+  FileCode2,
   Maximize2,
   MousePointer,
   Move,
@@ -130,9 +131,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<{input: TargetPlan; data?: PlanProjection; error?: string}>();
 
-  const [cursorCoords, setCursorCoords] = useState<{role: PlanRole; point: PlanPoint} | null>(null);
   const [zoomPercent, setZoomPercent] = useState<{pre: number; board: number}>({pre: 100, board: 100});
 
+  const cursorTextRef = useRef<HTMLSpanElement>(null);
   const plateBoundsRef = useRef<number[]>();
   const preViewerRef = useRef<PlanViewerHandle>(null);
   const boardViewerRef = useRef<PlanViewerHandle>(null);
@@ -145,7 +146,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const dirty = saved !== draft;
   const outside = useMemo(() => records.flatMap((row, i) => row.enabled && data?.valid[i] === false ? [i] : []), [records, data]);
   const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.overlaps ?? [])]), [data]);
-  const canExportCsv = Boolean(info.names.mis && data && count && !outside.length && draft.confirmed);
+  const canExportCsv = Boolean(info.names.mis && data && count && !outside.length);
   const affineStats = useMemo(() => computeAffineResiduals(pairs), [pairs]);
 
   const change = useCallback((patch: Partial<TargetPlan>) => {
@@ -160,10 +161,16 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     setMode(next);
   }, []);
 
+  const updateCursorText = useCallback((role: PlanRole, p: PlanPoint | null) => {
+    const el = cursorTextRef.current;
+    if (!el) return;
+    el.textContent = p ? `${role === 'pre' ? 'Pre' : 'Plate'} (${p[0].toFixed(1)}, ${p[1].toFixed(1)}) px` : '—';
+  }, []);
+
   const goTo = (tab: SidebarTab) => {
     if (busy || tab === activeTab) return;
     setActiveTab(tab);
-    setCursorCoords(null);
+    updateCursorText(tab === 'export' ? 'board' : 'pre', null);
     setHoveredTarget(-1);
     setFocusPair({});
     setExpanded(false);
@@ -378,7 +385,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   };
 
   const handleHover = (role: PlanRole, p: PlanPoint | null) => {
-    setCursorCoords(p ? {role, point: p} : null);
+    updateCursorText(role, p);
     if (!p || mode !== 'browse') {
       if (hoveredTarget !== -1) setHoveredTarget(-1);
       return;
@@ -454,7 +461,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
       const response = await fetch(apiUrl(`${base}/project/${kind}`), {
         method: 'POST',
         headers: JSON_HEADERS,
-        body: JSON.stringify(draft),
+        body: JSON.stringify({...draft, confirmed: true}),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -551,7 +558,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           busy
             ? {label: t.planning.processingStatus, tone: 'processing'}
             : dirty
-              ? {label: '*', tone: 'warning'}
+              ? {label: t.planning.unsavedStatus, tone: 'warning'}
               : undefined
         }
         onHome={handleExit}
@@ -619,11 +626,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
                     {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
                     {label: t.planning.deleteTarget, icon: <Trash2 />, disabled: selected < 0, run: () => deleteTarget(selected)},
+                    'sep' as const,
                     {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
                     {label: t.planning.redoEdit, icon: <Redo2 />, disabled: !history.future.length, run: () => undoRedo('redo')},
                     {label: expanded ? t.planning.hideBoard : t.planning.showBoard, icon: <Columns2 />, active: expanded, run: () => setExpanded(!expanded)},
                   ]),
-                ].map((tool) => (
+                ].map((tool, i) => tool === 'sep' ? (
+                  <div key={`sep-${i}`} className="plan-tools-sep" role="separator" />
+                ) : (
                   <Tooltip key={tool.label} title={tool.label} placement="right">
                     <button aria-label={tool.label} aria-pressed={tool.active} disabled={busy || tool.disabled}
                       onClick={tool.run}>{tool.icon}</button>
@@ -636,7 +646,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               const isBoard = role === 'board';
               const viewerRef = isBoard ? boardViewerRef : preViewerRef;
               return (
-                <section key={`${activeTab}-${role}`} className="plan-viewport-card">
+                <section key={role} className="plan-viewport-card">
                   <header className="plan-viewport-head">
                     <div className="plan-viewport-title">
                       <span className={`tab-dot ${isBoard ? 'dot-after' : 'dot-pre'}`} />
@@ -696,7 +706,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       review={activeTab === 'export'}
                       targets={isBoard ? data?.board ?? [] : targets}
                       valid={data?.valid}
-                      footprint={showBeam ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
+                      footprint={showBeam && draft.diameter ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
                       idealOffsets={ideal ? data?.idealOffsets?.[role] : undefined}
                       exportRegions={exported ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
                       originals={isBoard && ((activeTab !== 'export' && originals) || draft.append) ? info.outlines : undefined}
@@ -725,22 +735,31 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           </div>
           <footer className="plan-stage-footer">
             <div className="plan-legend-items">
-              <span><i className="legend-swatch swatch-anchor" />{t.planning.legendLandmark}</span>
-              <span><i className="legend-swatch swatch-teach" />{t.planning.legendTeach}</span>
-              <span><i className="legend-swatch swatch-target" />{t.planning.legendTarget}</span>
-              <span><i className="legend-swatch swatch-ideal" />{t.planning.legendIdealArea}</span>
-              <span><i className="legend-swatch swatch-export" />{t.planning.legendExportArea}</span>
-              <span><i className="legend-swatch swatch-original" />{t.planning.legendOriginalArea}</span>
+              {(activeTab === 'register' || showAnchors) && (
+                <span><i className="legend-swatch swatch-anchor" />{t.planning.legendLandmark}</span>
+              )}
+              {rolesToRender.includes('board') && (
+                <span><i className="legend-swatch swatch-teach" />{t.planning.legendTeach}</span>
+              )}
+              {(targets.length > 0 || activeTab !== 'register') && (
+                <span><i className="legend-swatch swatch-target" />{t.planning.legendTarget}</span>
+              )}
+              {info.names.mis && ideal && (
+                <span><i className="legend-swatch swatch-ideal" />{t.planning.legendIdealArea}</span>
+              )}
+              {info.names.mis && exported && (
+                <span><i className="legend-swatch swatch-export" />{t.planning.legendExportArea}</span>
+              )}
+              {info.areaCount > 0 && rolesToRender.includes('board') && ((activeTab !== 'export' && originals) || draft.append) && (
+                <span><i className="legend-swatch swatch-original" />{t.planning.legendOriginalArea}</span>
+              )}
             </div>
             <div className="plan-telemetry">
               <span>
-                {t.planning.cursorLabel}:{' '}
-                {cursorCoords
-                  ? `${cursorCoords.role === 'pre' ? 'Pre' : 'Plate'} (${cursorCoords.point[0].toFixed(1)}, ${cursorCoords.point[1].toFixed(1)}) px`
-                  : '—'}
+                {t.planning.cursorLabel}: <span ref={cursorTextRef}>—</span>
               </span>
               <span>
-                {t.planning.zoomLabel}: Pre {zoomPercent.pre}% · Plate {zoomPercent.board}%
+                {t.planning.zoomLabel}: {rolesToRender.map((r) => `${r === 'pre' ? 'Pre' : 'Plate'} ${zoomPercent[r]}%`).join(' · ')}
               </span>
             </div>
           </footer>
@@ -912,17 +931,12 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <div className="plan-tab-pane">
                 {!info.names.mis && <Alert type="info" message={t.planning.pixelOnly} />}
                 <div className="plan-section-card">
-                  <div className="plan-action-row">
-                    <Button type={mode === 'targets' ? 'primary' : 'default'} disabled={busy}
-                      onClick={() => switchMode('targets')} icon={<Plus size={14} />}>{t.planning.modePickTargets}</Button>
-                    <Button type={mode === 'browse' ? 'primary' : 'default'} disabled={busy}
-                      onClick={() => switchMode('browse')}>{t.planning.modeBrowse}</Button>
-                  </div>
                   <Input size="small" maxLength={48} value={group} placeholder={t.planning.groupForNew}
                     aria-label={t.planning.groupForNew} onChange={(e) => setGroup(e.target.value)} />
                   <div className="plan-layers" aria-label={t.planning.layers}>
                     <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
-                    <Checkbox disabled={!info.names.mis} checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                    <Checkbox disabled={!info.names.mis || !draft.diameter} checked={Boolean(draft.diameter) && showBeam}
+                      onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
                   </div>
                   {regionControls}
                 </div>
@@ -1158,21 +1172,51 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
             {activeTab === 'export' && (
               info.names.mis ? (
                 <div className="plan-tab-pane">
-                  <div className="plan-section-card">{regionControls}</div>
                   <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
                     locateTarget={locateTarget} busy={busy} change={change} downloadExport={downloadExport}
-                    canExportCsv={canExportCsv} canExportMis={canExportMis} />
+                    regionControls={regionControls} canExportCsv={canExportCsv} canExportMis={canExportMis} />
                 </div>
               ) : <TemplateUpload busy={busy} onFile={attachTemplate} />
             )}
           </div>
           <div className="plan-step-action">
-            <Button block type={activeTab === 'export' ? 'default' : 'primary'}
-              disabled={busy || (activeTab === 'register' && !data) || (activeTab === 'targets' && (!count || (nextTab === 'export' && !data)))}
-              onClick={() => goTo(nextTab)}>
-              {activeTab === 'export' ? t.planning.backTargets : nextTab === 'register' ? t.planning.nextPair
-                : nextTab === 'targets' ? t.planning.nextTargets : t.planning.nextExport}
-            </Button>
+            {activeTab === 'export' && info.names.mis ? (
+              <>
+                {!canExportMis && (
+                  <p className="plan-step-hint">
+                    {outside.length > 0
+                      ? t.planning.targetsOutOfBounds
+                      : !info.method
+                        ? t.planning.methodMissing
+                        : !raster
+                          ? t.planning.noStep
+                          : data && !data.regionsValid
+                            ? t.planning.regionsInvalidWarning
+                            : ''}
+                  </p>
+                )}
+                <div className="plan-step-action-row">
+                  <Button disabled={busy} onClick={() => goTo('targets')}>
+                    {t.planning.backTargets}
+                  </Button>
+                  <Button
+                    type="primary"
+                    icon={<FileCode2 size={15} />}
+                    disabled={busy || !canExportMis}
+                    onClick={() => downloadExport('mis')}
+                  >
+                    <TranslatedText text={t.planning.saveMisDraft} />
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <Button block type={activeTab === 'export' ? 'default' : 'primary'}
+                disabled={busy || (activeTab === 'register' && !data) || (activeTab === 'targets' && (!count || (nextTab === 'export' && !data)))}
+                onClick={() => goTo(nextTab)}>
+                {activeTab === 'export' ? t.planning.backTargets : nextTab === 'register' ? t.planning.nextPair
+                  : nextTab === 'targets' ? t.planning.nextTargets : t.planning.nextExport}
+              </Button>
+            )}
           </div>
         </aside>
       </div>

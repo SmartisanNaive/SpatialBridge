@@ -347,10 +347,20 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     const handleMouseLeave = () => {
       latest.current.onHover?.(null);
     };
+    const syncSize = () => {
+      osd.viewport.resize();
+      osd.viewport.applyConstraints(true);
+      reportWindow();
+      redraw();
+    };
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    resizeObserver?.observe(container);
+
     container.addEventListener('mousemove', handleMouseMove);
     container.addEventListener('mouseleave', handleMouseLeave);
 
     return () => {
+      resizeObserver?.disconnect();
       container.removeEventListener('mousemove', handleMouseMove);
       container.removeEventListener('mouseleave', handleMouseLeave);
       osd.destroy();

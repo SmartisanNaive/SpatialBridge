@@ -120,10 +120,13 @@
 }
 
 .plan-board-reference {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2ece7;
   display: grid;
-  gap: 5px;
+  gap: 4px;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .plan-template-note {
@@ -212,6 +215,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .plan-id-tag {
@@ -588,9 +593,21 @@
 .plan-tools button:disabled { opacity: .35; cursor: default; }
 .plan-tools button:enabled:hover { background: #384a42; }
 .plan-tools button[aria-pressed=true] { color: #163f30; background: #a0e2c8; }
-.plan-tools button:nth-child(5) { margin-top: 12px; }
+.plan-tools-sep {
+  height: 1px;
+  margin: 4px;
+  background: rgba(208, 230, 220, 0.16);
+}
 
-.plan-layers, .plan-check-result {
+.plan-layers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+}
+
+.plan-check-result {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -599,10 +616,37 @@
   font-size: 12px;
 }
 
+.plan-divider {
+  border: 0;
+  border-top: 1px solid #e6eeea;
+  margin: 2px 0;
+}
+
+.plan-muted-val {
+  font-weight: 500;
+  color: #7a8d85;
+}
+
 .plan-step-action {
   padding: 12px;
   border-top: 1px solid var(--line);
   background: white;
+}
+
+.plan-step-hint {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #8c6218;
+}
+
+.plan-step-action-row {
+  display: flex;
+  gap: 8px;
+}
+
+.plan-step-action-row > :last-child {
+  flex: 1;
 }
 
 .plan-thumb {

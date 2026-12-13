@@ -522,7 +522,7 @@ export interface Translations {
     targetPageInfo: (start: number, end: number, total: number) => string;
     imageFileLabel: string;
     filenameMismatch: string;
-    confirmFrameLabel: string;
+    unsavedStatus: string;
     exportCsv: string;
     exportedCsvNotice: string;
     methodLabel: string;

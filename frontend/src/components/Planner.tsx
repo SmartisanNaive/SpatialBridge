@@ -74,6 +74,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [openingPlan, setOpeningPlan] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const roles: PlanInputRole[] = ['mis', 'board', 'pre'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
@@ -124,12 +125,16 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   useEffect(() => {
     if (planId || session) return;
     let active = true;
+    setHistoryLoading(true);
     apiFetch<HistoryItem[]>('/plans')
       .then((items) => {
         if (active) setHistory(items);
       })
       .catch((e) => {
         if (active) setError(planError(e, language));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
       });
     return () => {
       active = false;
@@ -389,12 +394,6 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
               })}
             </div>
 
-            {!files.mis && (
-              <Typography.Paragraph type="secondary" className="plan-template-note">
-                <TranslatedText text={t.planning.templateHint} />
-              </Typography.Paragraph>
-            )}
-
             {uploadState && (
               <div className="upload-progress-block" role="status">
                 <div className="upload-progress-heading">
@@ -472,7 +471,11 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
               />
             )}
 
-            {history.length === 0 ? (
+            {historyLoading && history.length === 0 ? (
+              <div className="plan-history-empty-filter">
+                <Spin />
+              </div>
+            ) : history.length === 0 ? (
               <div className="home-empty" role="status">
                 <div className="home-empty-icon" aria-hidden="true">
                   <Compass size={20} />

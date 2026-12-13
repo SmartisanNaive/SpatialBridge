@@ -1,6 +1,6 @@
-import {useMemo, useState} from 'react';
+import {type ReactNode, useEffect, useMemo, useState} from 'react';
 import {Alert, Button, Checkbox, Input, InputNumber} from 'antd';
-import {Download, FileCode2, FileSpreadsheet} from 'lucide-react';
+import {Download, FileSpreadsheet} from 'lucide-react';
 import {TranslatedText, useI18n} from '../i18n';
 import {isBoardFilenameMismatch, sanitizeAreaPrefix} from '../planning';
 import type {PlanInfo, PlanProjection, TargetPlan} from '../types';
@@ -15,19 +15,29 @@ interface Props {
   busy: boolean;
   canExportCsv: boolean;
   canExportMis: boolean;
+  regionControls?: ReactNode;
   change: (patch: Partial<TargetPlan>) => void;
   locateTarget: (index: number) => void;
   downloadExport: (kind: 'csv' | 'mis' | 'py') => void;
 }
 
 export function SequenceOutput({info, draft, data, selected, outside, busy, canExportCsv, canExportMis,
-  change, locateTarget, downloadExport}: Props) {
+  regionControls, change, locateTarget, downloadExport}: Props) {
   const {t} = useI18n();
   const {raster} = draft;
   const [prefixInput, setPrefixInput] = useState(draft.prefix);
   const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
     draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
   );
+
+  useEffect(() => {
+    setPrefixInput(draft.prefix);
+  }, [draft.prefix]);
+
+  useEffect(() => {
+    setRasterDraft(draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null]);
+  }, [draft.raster]);
+
   const mismatch = useMemo(
     () => isBoardFilenameMismatch(info.image, info.names.board),
     [info.image, info.names.board],
@@ -39,17 +49,23 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
     const [rx, ry] = next;
     if (rx !== null && ry !== null && Number.isInteger(rx) && Number.isInteger(ry) && rx > 0 && ry > 0) {
       change({raster: [rx, ry]});
-    } else {
+    } else if (rx === null && ry === null) {
       change({raster: null});
     }
   };
 
   const rasterPartial = (rasterDraft[0] !== null) !== (rasterDraft[1] !== null);
+  const handleRasterBlur = () => {
+    if (rasterPartial) {
+      change({raster: null});
+    }
+  };
 
   return (
-    <div className="plan-tab-pane">
+    <>
       <div className="plan-section-card">
         <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} />
+        <hr className="plan-divider" />
         <div className="plan-kv-grid">
           <span>{t.planning.imageFileLabel}</span>
           <code title={info.image}>{info.image}</code>
@@ -60,14 +76,6 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         </div>
 
         {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
-
-        <Checkbox
-          checked={draft.confirmed}
-          disabled={busy}
-          onChange={(e) => change({confirmed: e.target.checked})}
-        >
-          <TranslatedText text={t.planning.confirmFrameLabel} />
-        </Checkbox>
 
         <Button
           block
@@ -80,6 +88,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
       </div>
 
       <div className="plan-section-card">
+        <h3>{t.planning.generateTitle}</h3>
         <div className="plan-field-row">
           <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
           <Input
@@ -121,6 +130,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
               max={100000}
               disabled={busy}
               value={rasterDraft[0]}
+              onBlur={handleRasterBlur}
               onChange={(v) => updateRasterAxis(0, v)}
             />
             <span className="plan-raster-sep">×</span>
@@ -133,17 +143,20 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
               max={100000}
               disabled={busy}
               value={rasterDraft[1]}
+              onBlur={handleRasterBlur}
               onChange={(v) => updateRasterAxis(1, v)}
             />
           </div>
         </div>
 
-        {draft.side === null && raster && (
+        {draft.side === null && raster && !rasterPartial && (
           <p className="plan-export-note">{t.planning.rasterFootprint(raster[0], raster[1])}</p>
         )}
         {rasterPartial && (
           <Alert type="info" showIcon message={t.planning.rasterIncomplete} />
         )}
+
+        {regionControls}
 
         {info.areaCount > 0 && (
           <Checkbox
@@ -163,16 +176,6 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           <TranslatedText text={t.planning.exportDisclaimer} />
         </p>
 
-        <h3>{t.planning.generateTitle}</h3>
-        <Button
-          type="primary"
-          block
-          icon={<FileCode2 size={15} />}
-          disabled={busy || !canExportMis}
-          onClick={() => downloadExport('mis')}
-        >
-          <TranslatedText text={t.planning.saveMisDraft} />
-        </Button>
         <details className="sequence-replay">
           <summary>{t.planning.replay}</summary>
           <Button block icon={<Download size={15} />} disabled={busy || !canExportMis}
@@ -183,6 +186,6 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           <code className="sequence-command">uv run generate.py template.mis output.mis</code>
         </details>
       </div>
-    </div>
+    </>
   );
 }
