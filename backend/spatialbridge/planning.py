@@ -22,7 +22,21 @@ def affine(source: np.ndarray, destination: np.ndarray) -> np.ndarray:
     return matrix
 
 
-def automatic_pairs(pre: Path, board: Path, window: tuple | None) -> list:
+def select_hinted_markers(candidates: list[dict], hints: np.ndarray) -> list[dict]:
+    """Accept clicks near two distinct detected holes. Never snap across the plate."""
+    picked = []
+    for point in hints:
+        if not candidates:
+            raise ValueError('markers')
+        marker = min(candidates, key=lambda m: np.linalg.norm(point - m['centre']))
+        radius = np.linalg.norm(marker['corners'] - marker['centre'], axis=1).max()
+        if np.linalg.norm(point - marker['centre']) > 2 * radius or any(marker is m for m in picked):
+            raise ValueError('markers')
+        picked.append(marker)
+    return picked
+
+
+def automatic_pairs(pre: Path, board: Path, window: tuple | None, hints: tuple | None = None) -> list:
     """Match observed corners, optionally restricting board markers to the current view."""
     gray, scale = load_gray(board)
     candidates = detect_markers(gray)
@@ -30,6 +44,10 @@ def automatic_pairs(pre: Path, board: Path, window: tuple | None) -> list:
         left, top, right, bottom = np.array(window) * scale
         candidates = [m for m in candidates if left <= m['centre'][0] <= right
                       and top <= m['centre'][1] <= bottom]
+    if hints:
+        candidates = select_hinted_markers(candidates, np.asarray(hints) * scale)
+    if len(candidates) > 2:
+        raise ValueError('ambiguous')
     markers = select_two_markers(candidates, board.name)
     registration = marker_registration(board, pre, 'planning', source_marker_pair=markers,
                                        allow_reflection=True)
@@ -46,6 +64,24 @@ def automatic_pairs(pre: Path, board: Path, window: tuple | None) -> list:
 
 def inside(points: np.ndarray, size: list[int]) -> np.ndarray:
     return ((points >= 0) & (points < size)).all(axis=-1)
+
+
+def overlapping_spots(stage: np.ndarray, enabled: np.ndarray, diameter: float) -> list[int]:
+    """Find targets with a nearer neighbour than the beam diameter, in stage units."""
+    buckets = {}
+    conflicts = set()
+    for i in np.flatnonzero(enabled).tolist():
+        x, y = stage[i]
+        cell = math.floor(x / diameter), math.floor(y / diameter)
+        buckets.setdefault(cell, []).append(i)
+    for (cx, cy), indices in buckets.items():
+        neighbours = [buckets.get((cx + dx, cy + dy), ())
+                      for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        for i in indices:
+            if any(i != j and math.dist(stage[j], stage[i]) < diameter - 1e-9
+                   for bucket in neighbours for j in bucket):
+                conflicts.add(i)
+    return sorted(conflicts)
 
 
 class Template:
@@ -92,7 +128,7 @@ class Template:
 
     def project(self, pairs: list, targets: list, pre: list[int], board: list[int],
                 side: float | None, diameter: float | None,
-                raster: tuple[int, int] | None = None) -> dict:
+                raster: tuple[int, int] | None = None, enabled: list[bool] | None = None) -> dict:
         landmarks = np.array(pairs, dtype=float)
         points = np.array(targets, dtype=float).reshape(-1, 2)
         if len(landmarks) < 3:
@@ -103,28 +139,36 @@ class Template:
         optical = affine(landmarks[:, 0], landmarks[:, 1])
         pixels = transform_points(optical, points) if len(points) else points
         stage = transform_points(self.stage, pixels) if len(points) else points
-        result = dict(board=pixels.tolist(), stage=stage.tolist(), valid=inside(pixels, board).tolist(),
+        active = np.ones(len(points), dtype=bool) if enabled is None else np.asarray(enabled, dtype=bool)
+        result = dict(overlaps=[], invalidRegions=[], prePolygons=[], board=pixels.tolist(), stage=stage.tolist(), valid=inside(pixels, board).tolist(),
                       polygons=[], regionsValid=False, footprints=None)
         if diameter:
+            result['overlaps'] = overlapping_spots(stage, active, diameter)
             # A circular physical footprint becomes an ellipse under an affine map.
             result['footprints'] = [(np.linalg.inv(m[:2, :2]) * (diameter / 2)).tolist()
                                     for m in (self.stage @ optical, self.stage)]
         # Default to one raster interval per axis, in stage coordinates.
         size = (side, side) if side is not None else raster
-        if size and len(points):
+        if size and active.any():
             offsets = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * (np.asarray(size) / 2)
             polygons = np.rint(pixels[:, None] + offsets @ np.linalg.inv(self.stage[:2, :2]).T)
             edges = np.roll(polygons, -1, axis=1) - polygons
             turns = edges[:, :, 0] * np.roll(edges[:, :, 1], -1, axis=1) - \
                 edges[:, :, 1] * np.roll(edges[:, :, 0], -1, axis=1)
             convex = (turns > 0).all(axis=1) | (turns < 0).all(axis=1)
-            unique = len(np.unique(polygons.reshape(len(points), -1), axis=0)) == len(points)
+            _, inverse, counts = np.unique(polygons[active].reshape(-1, 8), axis=0,
+                                          return_inverse=True, return_counts=True)
+            duplicate = np.zeros(len(points), dtype=bool)
+            duplicate[active] = counts[inverse.ravel()] > 1
             # Rounding can move a small region off the requested target.
             delta = pixels[:, None] - polygons
             cross = edges[:, :, 0] * delta[:, :, 1] - edges[:, :, 1] * delta[:, :, 0]
             centered = (cross > 0).all(axis=1) | (cross < 0).all(axis=1)
-            result['regionsValid'] = bool(unique and (convex & centered).all()
-                                          and inside(polygons, board).all())
+            valid = convex & centered & ~duplicate & inside(polygons, board).all(axis=1)
+            result['invalidRegions'] = np.flatnonzero(active & ~valid).tolist()
+            result['regionsValid'] = not result['invalidRegions']
+            micro = transform_points(np.linalg.inv(optical), polygons.reshape(-1, 2))
+            result['prePolygons'] = micro.reshape(-1, 4, 2).tolist()
             result['polygons'] = polygons.tolist()
         return result
 
@@ -141,7 +185,7 @@ class Template:
                 root.remove(area)
         used = {node.get('Name') for node in root if node.tag in ('Area', 'ROI')}
         for i, polygon in enumerate(result['polygons']):
-            name = f'{prefix}{i + 1:04d}'
+            name = f"{prefix}{result['ids'][i] if 'ids' in result else i + 1:04d}"
             if name in used:
                 raise ValueError('collision')
             if self.prototype is not None:
@@ -167,5 +211,5 @@ def coordinates_csv(targets: list, result: dict, prefix: str) -> bytes:
     writer.writerow(['target', 'pre_x_px', 'pre_y_px', 'board_x_px', 'board_y_px',
                      'stage_x_um', 'stage_y_um'])
     for i, (point, board, stage) in enumerate(zip(targets, result['board'], result['stage'], strict=True)):
-        writer.writerow([f'{prefix}{i + 1:04d}', *point, *board, *stage])
+        writer.writerow([f"{prefix}{result['ids'][i] if 'ids' in result else i + 1:04d}", *point, *board, *stage])
     return output.getvalue().encode('utf-8-sig')

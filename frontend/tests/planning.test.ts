@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {editPlan, newTargets, type TargetHistory} from '../src/targetEditing.ts';
 import {
   PLAN_MAX_TARGETS,
   PLAN_TEMPLATE_MAX_BYTES,
@@ -93,4 +94,21 @@ test('planError localizes known backend codes in both Chinese and English', () =
   assert.ok(planError(new Error('confirm'), 'en').includes('Verify alignment'));
   assert.ok(planError(new Error('confirm'), 'zh').includes('核对'));
   assert.ok(planError(new Error('markers'), 'en').includes('Automatic matching failed'));
+});
+
+
+test('undo restores targets without reusing IDs or losing calibration changes', () => {
+  const state: TargetHistory = {past: [], future: [], plan: {
+    targets: [], nextId: 1, pairs: [], raster: null, prefix: 'SB', confirmed: true,
+    side: null, diameter: null, append: false,
+  }};
+  const added = editPlan(state, {targets: newTargets([[1, 2], [3, 4]], 1, 'A'), nextId: 3});
+  const undo = editPlan(editPlan(added, {pairs: []}), 'undo');
+  assert.equal(undo.plan.confirmed, false);
+  assert.equal(undo.plan.targets.length, 0);
+  assert.equal(undo.plan.nextId, 3);
+  assert.deepEqual(editPlan(undo, 'redo').plan.targets, added.plan.targets);
+  const replaced = editPlan(undo, {targets: newTargets([[5, 6]], undo.plan.nextId, 'B'), nextId: 4});
+  assert.equal(editPlan(replaced, 'redo').plan.targets[0].id, 3);
+  assert.equal(findNearestPointIndex([[1, 2], [1, 2]], [1, 2], 10, (i) => i === 0), 0);
 });

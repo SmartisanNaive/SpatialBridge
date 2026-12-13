@@ -1,0 +1,54 @@
+"""Acquisition plan persistence and selection, independent of HTTP."""
+from typing import Annotated
+
+from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_validator
+
+Point = tuple[FiniteFloat, FiniteFloat]
+
+
+class Target(BaseModel):
+    id: int = Field(gt=0, le=999999999)
+    position: Point
+    name: str = Field(default='', max_length=80)
+    group: str = Field(default='', max_length=48)
+    enabled: bool = True
+
+
+class Plan(BaseModel):
+    pairs: list[tuple[Point, Point]] = Field(max_length=512)
+    targets: list[Target] = Field(max_length=10000)
+    side: FiniteFloat | None = Field(None, gt=0, le=100000)
+    diameter: FiniteFloat | None = Field(None, gt=0, le=100000)
+    confirmed: bool = False
+    append: bool = False
+    prefix: str = Field(default='SB', pattern=r'^[A-Za-z0-9_-]{1,32}$')
+    raster: tuple[Annotated[int, Field(gt=0, le=100000)], Annotated[int, Field(gt=0, le=100000)]] | None = None
+    nextId: int = Field(default=1, ge=1, le=1000000000)
+
+    @field_validator('targets', mode='before')
+    @classmethod
+    def migrate_coordinates(cls, values):
+        if not isinstance(values, list):
+            return values
+        return [dict(id=i, position=v) if isinstance(v, (list, tuple)) else v
+                for i, v in enumerate(values, 1)]
+
+    @model_validator(mode='after')
+    def validate_ids(self):
+        ids = {t.id for t in self.targets}
+        if len(ids) != len(self.targets):
+            raise ValueError('duplicate target id')
+        self.nextId = max(self.nextId, max(ids, default=0) + 1)
+        return self
+
+    def project(self, template, info: dict, preview: bool) -> dict:
+        active = [t for t in self.targets if t.enabled]
+        rows = self.targets if preview else active
+        if not preview and (not self.confirmed or not active):
+            raise ValueError('confirm')
+        result = template.project(self.pairs, [t.position for t in rows], info['pre'], info['board'],
+                                  self.side, self.diameter, self.raster, [t.enabled for t in rows])
+        if not preview and not all(result['valid']):
+            raise ValueError('confirm')
+        result['ids'] = [t.id for t in rows]
+        return result

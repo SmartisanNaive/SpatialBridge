@@ -3,11 +3,13 @@ import hashlib
 import io
 import xml.etree.ElementTree as ET
 
+import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from spatialbridge.app import create_app
-from spatialbridge.planning import Template
+from spatialbridge.planning import Template, select_hinted_markers
 
 
 TEMPLATE = b'''<ImagingSequence>
@@ -36,6 +38,7 @@ def test_planning_round_trip(tmp_path):
             headers = {'X-Chunk-SHA256': hashlib.sha256(data).hexdigest()}
             assert client.put(f'{base}/inputs/{role}?offset=0', content=data, headers=headers).is_success
         info = client.post(f'{base}/prepare').json()
+        assert client.get(base + '/thumbnail').headers['content-type'] == 'image/png'
         assert info['raster'] == '20,12'
         plan = dict(pairs=PAIRS, targets=[[20, 20], [40, 40]], raster=[20, 12])
 
@@ -45,7 +48,19 @@ def test_planning_round_trip(tmp_path):
         assert project('mis').status_code == 400
         plan['confirmed'] = True
         assert client.put(base, json=plan).is_success
-        assert client.get(base).json()['plan']['targets'] == plan['targets']
+        loaded = client.get(base).json()['plan']
+        assert [t['position'] for t in loaded['targets']] == plan['targets']
+        assert loaded['nextId'] == 3
+        assert client.get('/api/plans').json()[0]['count'] == 2
+        assert project('preview', diameter=60).json()['overlaps'] == [0, 1]
+        loaded['targets'][0]['enabled'] = False
+        loaded['targets'][1].update(id=17, name='cell', group='A')
+        assert project('preview', targets=loaded['targets'], diameter=60).json()['overlaps'] == []
+        subset = ET.fromstring(project('mis', targets=loaded['targets']).content)
+        assert [a.get('Name') for a in subset.findall('Area')] == ['SB0017']
+        assert 'SB0017' in project('csv', targets=loaded['targets']).text
+        loaded['targets'][1]['enabled'] = False
+        assert project('mis', targets=loaded['targets']).status_code == 400
         preview = project('preview').json()
         assert preview['regionsValid']
         assert preview['polygons'][0] == [[25, 43], [35, 43], [35, 37], [25, 37]]
@@ -78,3 +93,13 @@ def test_empty_template_custom_side(tmp_path):
     area = ET.fromstring(template.draft(result, (20, 12), False, 'T')).find('Area')
     assert area.findtext('Method') == 'default.m'
     assert area.findtext('Point') == '28,42'
+
+
+def test_marker_hints_reject_repeated_and_distant_clicks():
+    corners = np.array([[-2, -2], [2, -2], [2, 2], [-2, 2]])
+    markers = [dict(centre=c, corners=corners + c) for c in np.array([[5, 5], [80, 5], [80, 60]])]
+    chosen = select_hinted_markers(markers, np.array([[79, 4], [81, 60]]))
+    assert chosen[0] is markers[1] and chosen[1] is markers[2]
+    for hints in ([[5, 5], [6, 6]], [[5, 5], [45, 50]]):
+        with pytest.raises(ValueError, match='markers'):
+            select_hinted_markers(markers, np.asarray(hints))

@@ -227,30 +227,6 @@
   color: var(--ink);
 }
 
-.plan-header-tools {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.plan-layout-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  background: #f1f5f3;
-  border: 1px solid #e1e9e5;
-  border-radius: 8px;
-}
-
-.plan-layout-chip {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
 .plan-workspace {
   flex: 1;
   min-height: 0;
@@ -304,11 +280,11 @@
 }
 
 .plan-guidance-dot.mode-anchors {
-  background: #7cdaff;
+  background: #369de5;
 }
 
 .plan-guidance-dot.mode-targets {
-  background: #6ef2be;
+  background: #22b080;
 }
 
 .plan-guidance-dot.mode-move {
@@ -504,15 +480,15 @@
 }
 
 .swatch-anchor {
-  border: 2px solid #7cdaff;
+  border: 2px solid #369de5;
 }
 
 .swatch-teach {
-  border: 2px solid #f6bf62;
+  border: 2px solid #ce8621;
 }
 
 .swatch-target {
-  border: 2px solid #6ef2be;
+  border: 2px solid #22b080;
 }
 
 .swatch-export {
@@ -522,7 +498,7 @@
 
 .swatch-original {
   border-radius: 2px;
-  border: 1.5px dashed #f6bf62;
+  border: 1.5px dashed #ce8621;
 }
 
 .plan-telemetry {
@@ -547,14 +523,90 @@
   border-left: 1px solid var(--line);
 }
 
-.plan-sidebar-tabs {
-  flex: 0 0 auto;
+.plan-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #edf4f1;
+  border-block: 1px solid #d8e4de;
+}
+
+.plan-steps .plan-tab-btn {
+  padding: 0 20px;
+  font-weight: 600;
+}
+
+.plan-tab-btn:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.plan-canvas-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.plan-canvas-row .plan-viewports { min-width: 0; }
+
+.plan-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 7px;
+  background: #1a2320;
+  overflow-y: auto;
+}
+
+.plan-tools button {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  padding: 8px 10px;
-  background: #eef4f1;
-  border-bottom: 1px solid #d9e5df;
+  place-items: center;
+  min-height: 34px;
+  width: 34px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #dcece4;
+  cursor: pointer;
+}
+
+.plan-tools svg { width: 17px; height: 17px; }
+.plan-tools button:disabled { opacity: .35; cursor: default; }
+.plan-tools button:enabled:hover { background: #384a42; }
+.plan-tools button[aria-pressed=true] { color: #163f30; background: #a0e2c8; }
+.plan-tools button:nth-child(5) { margin-top: 12px; }
+
+.plan-layers, .plan-check-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.plan-step-action {
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+
+.plan-thumb {
+  width: 64px;
+  height: 56px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #17201e;
+}
+
+.plan-history-copy small, .plan-history-meta span {
+  font-size: 11px;
+  color: #556c60;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .plan-tab-btn {
@@ -905,7 +957,9 @@
     border-top: 1px solid var(--line);
   }
 
-  .plan-header-tools .plan-layout-switch {
-    display: none;
-  }
+  .plan-steps { gap: 2px; padding: 6px 2px; }
+  .plan-steps .plan-tab-btn { padding: 0 5px; height: auto; min-height: 36px; }
+  .plan-steps .ant-tag, .plan-steps .plan-tab-num, .plan-viewport-dims { display: none; }
+  .plan-sidebar-body { flex: auto; }
+  .plan-stage-footer { flex-wrap: wrap; }
 }

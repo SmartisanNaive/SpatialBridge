@@ -3,13 +3,12 @@ import {Alert, Button, Card, Empty, Input, Progress, Spin, Tag, Typography} from
 import {
   CloseOutlined,
   FileTextOutlined,
-  FolderOpenOutlined,
   PictureOutlined,
   SearchOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import {Compass} from 'lucide-react';
-import {apiFetch} from '../api';
+import {apiFetch, apiUrl} from '../api';
 import {sha256Hex} from '../hash';
 import {TranslatedText, useI18n} from '../i18n';
 import {
@@ -25,7 +24,10 @@ import PlanningEditor from './PlanningEditor';
 import './planning.css';
 
 type Session = {id: string; info: PlanInfo; plan?: TargetPlan | null};
-type HistoryItem = {id: string; name: string};
+type HistoryItem = {
+  id: string; name: string; count: number; pairs: number; modified: number;
+  template: string; raster: [number, number] | null;
+};
 
 const roles: readonly PlanInputRole[] = ['pre', 'board', 'mis'];
 
@@ -451,13 +453,20 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                 {filteredHistory.map((item) => (
                   <div key={item.id} className="plan-history-item">
                     <div className="plan-history-item-main">
-                      <span className="plan-history-icon" aria-hidden="true">
-                        <FolderOpenOutlined />
-                      </span>
+                      <img className="plan-thumb" loading="lazy" alt=""
+                        src={apiUrl(`/plans/${item.id}/thumbnail`)} />
                       <div className="plan-history-copy">
                         <strong title={item.name}>{item.name}</strong>
                         <div className="plan-history-meta">
-                          <Tag className="plan-id-tag">{item.id.slice(0, 8)}</Tag>
+                          <Tag>{t.planning.enabledCount} {item.count}</Tag>
+                          <span>{t.planning.landmarks} {item.pairs}</span>
+                        </div>
+                        <small title={item.template}>
+                          {new Date(item.modified * 1000).toLocaleString(language)}
+                          {item.raster && ` · ${item.raster.join(' × ')} µm`}
+                        </small>
+                        <div className="plan-history-meta">
+                          <span>{item.template}</span>
                         </div>
                       </div>
                     </div>

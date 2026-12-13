@@ -6,40 +6,33 @@ import shutil
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 from xml.etree.ElementTree import ParseError
 
 import cv2
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from PIL import Image
-from pydantic import BaseModel, Field, FiniteFloat
+from pydantic import BaseModel, FiniteFloat
 
+from .acquisition import Plan, Point
 from .ome_tiff import convert_tiff_to_png, is_tiff_path
 from .planning import Template, automatic_pairs, coordinates_csv, inside
 from .registration import RegistrationError
 from .tiles import build_tile_pyramid
 
-Point = tuple[FiniteFloat, FiniteFloat]
 Role = Literal['pre', 'board', 'mis']
 CHUNK = 16 * 1024 * 1024
+
+
+class MarkerHints(BaseModel):
+    centers: tuple[Point, Point]
 
 
 class Inputs(BaseModel):
     pre: str
     board: str
     mis: str
-
-
-class Plan(BaseModel):
-    pairs: list[tuple[Point, Point]] = Field(max_length=512)
-    targets: list[Point] = Field(max_length=10000)
-    side: FiniteFloat | None = Field(None, gt=0, le=100000)
-    diameter: FiniteFloat | None = Field(None, gt=0, le=100000)
-    confirmed: bool = False
-    append: bool = False
-    prefix: str = Field(default='SB', pattern=r'^[A-Za-z0-9_-]{1,32}$')
-    raster: tuple[Annotated[int, Field(gt=0, le=100000)], Annotated[int, Field(gt=0, le=100000)]] | None = None
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -105,8 +98,17 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
 
     @router.get('')
     def history() -> list:
-        files = sorted(base.glob('*/ready.json'), key=lambda p: p.stat().st_mtime, reverse=True)
-        return [{'id': p.parent.name, 'name': read(p.parent, p.name)['names']['pre']} for p in files]
+        items = []
+        for path in base.glob('*/ready.json'):
+            folder = path.parent
+            saved = folder / 'plan.json'
+            plan = Plan.model_validate(read(folder, saved.name)) if saved.exists() else None
+            info = read(folder, path.name)
+            items.append(dict(id=folder.name, name=info['names']['pre'], template=info['names']['mis'],
+                              modified=(saved if plan else path).stat().st_mtime,
+                              count=sum(t.enabled for t in plan.targets) if plan else 0,
+                              pairs=len(plan.pairs) if plan else 0, raster=plan.raster if plan else None))
+        return sorted(items, key=lambda item: item['modified'], reverse=True)
 
     @router.post('')
     def create(inputs: Inputs) -> dict:
@@ -163,12 +165,19 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
     def open_plan(key: uuid.UUID) -> dict:
         folder = directory(key)
         plan = read(folder, 'plan.json') if (folder / 'plan.json').exists() else None
-        return {'info': read(folder, 'ready.json'), 'plan': plan}
+        return {'info': read(folder, 'ready.json'), 'plan': Plan.model_validate(plan) if plan else None}
 
     @router.put('/{key}')
     def save(key: uuid.UUID, plan: Plan) -> dict:
         write_json(directory(key) / 'plan.json', plan.model_dump())
         return {}
+
+    @router.get('/{key}/thumbnail')
+    def thumbnail(key: uuid.UUID):
+        folder = directory(key)
+        info = read(folder, 'ready.json')
+        level = min((max(info['pre']) - 1).bit_length(), info['tileSize'].bit_length() - 1, 8)
+        return FileResponse(folder / 'pre' / str(level) / '0' / '0.png', media_type='image/png')
 
     @router.get('/{key}/tiles/{role}/{level}/{x}/{y}.png')
     def tile(key: uuid.UUID, role: Literal['pre', 'board'], level: int, x: int, y: int):
@@ -179,16 +188,17 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
 
     @router.post('/{key}/markers')
     async def markers(key: uuid.UUID, window: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat]
-                      | None = Body(None)) -> list:
+                      | MarkerHints | None = Body(None)) -> list:
         folder = directory(key)
         names = read(folder, 'inputs.json')
         pre = folder / 'microscopy.png'
         try:
             return await asyncio.get_running_loop().run_in_executor(
                 pool, automatic_pairs, pre if pre.exists() else folder / 'pre.png',
-                source(folder, 'board', names), window)
+                source(folder, 'board', names), window if isinstance(window, tuple) else None,
+                window.centers if isinstance(window, MarkerHints) else None)
         except (ValueError, RegistrationError, cv2.error, OSError) as exc:
-            raise HTTPException(400, 'markers') from exc
+            raise HTTPException(400, 'ambiguous' if str(exc) == 'ambiguous' else 'markers') from exc
 
     @router.post('/{key}/project/{kind}')
     def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'mis'], plan: Plan):
@@ -196,14 +206,12 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
         info = read(folder, 'ready.json')
         template = Template(folder / 'mis.mis')
         try:
-            result = template.project(plan.pairs, plan.targets, info['pre'], info['board'],
-                                      plan.side, plan.diameter, plan.raster)
+            result = plan.project(template, info, kind == 'preview')
             if kind == 'preview':
                 return result
-            if not plan.confirmed or not plan.targets or not all(result['valid']):
-                raise ValueError('confirm')
             if kind == 'csv':
-                return Response(coordinates_csv(plan.targets, result, plan.prefix), media_type='text/csv')
+                points = [t.position for t in plan.targets if t.enabled]
+                return Response(coordinates_csv(points, result, plan.prefix), media_type='text/csv')
             if not plan.raster:
                 raise ValueError('regions')
             draft = template.draft(result, plan.raster, plan.append, plan.prefix)

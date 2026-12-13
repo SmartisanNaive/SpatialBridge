@@ -255,17 +255,28 @@ export interface PlanInfo {
   raster: string | null;
   method: string | null;
 }
+export interface AcquisitionTarget {
+  id: number;
+  position: PlanPoint;
+  name: string;
+  group: string;
+  enabled: boolean;
+}
 export interface TargetPlan {
+  nextId: number;
   raster: PlanPoint | null;
   append: boolean;
   prefix: string;
   pairs: PlanPair[];
-  targets: PlanPoint[];
+  targets: AcquisitionTarget[];
   diameter: number | null;
   side: number | null;
   confirmed: boolean;
 }
 export interface PlanProjection {
+  overlaps: number[];
+  invalidRegions: number[];
+  prePolygons: PlanPoint[][];
   board: PlanPoint[];
   stage: PlanPoint[];
   valid: boolean[];

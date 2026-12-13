@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useReducer, useRef, useState} from 'react';
 import {
   Alert,
   Button,
@@ -20,6 +20,8 @@ import {
 } from '@ant-design/icons';
 import {
   Columns2,
+  Undo2,
+  Redo2,
   Crosshair,
   Download,
   FileCode2,
@@ -29,13 +31,14 @@ import {
   Move,
   Plus,
   RotateCcw,
-  Rows2,
   Save,
   Sparkles,
   Trash2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {editPlan, newTargets} from '../targetEditing';
+import {AcquisitionReview} from './AcquisitionReview';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
 import {
@@ -62,7 +65,7 @@ interface Props {
   onExit: () => void;
 }
 
-type ActionMode = 'browse' | 'anchors' | 'targets' | 'move';
+type ActionMode = 'browse' | 'anchors' | 'targets' | 'move' | 'markers';
 type SidebarTab = 'register' | 'targets' | 'export';
 type ViewportLayout = 'split' | 'stacked' | 'pre' | 'board';
 
@@ -73,6 +76,7 @@ function initialPlan(info: PlanInfo): TargetPlan {
   const raster = info.raster?.split(',').map(Number);
   return {
     pairs: [],
+    nextId: 1,
     targets: [],
     side: null,
     diameter: null,
@@ -91,16 +95,23 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const [msgApi, msgContextHolder] = message.useMessage();
   const [modalApi, modalContextHolder] = Modal.useModal();
 
-  const [draft, setDraft] = useState<TargetPlan>(() => plan ?? initialPlan(info));
+  const [history, dispatch] = useReducer(editPlan, {plan: plan ?? initialPlan(info), past: [], future: []});
+  const draft = history.plan;
+  const [group, setGroup] = useState('');
+  const [showRegions, setShowRegions] = useState(true);
+  const [showBeam, setShowBeam] = useState(true);
+  const [showAnchors, setShowAnchors] = useState(false);
   const [saved, setSaved] = useState<TargetPlan>(draft);
   const [activeTab, setActiveTab] = useState<SidebarTab>(() =>
     (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
   );
   const [mode, setMode] = useState<ActionMode>(() => ((plan?.pairs.length ?? 0) > 0 ? 'browse' : 'anchors'));
-  const [layout, setLayout] = useState<ViewportLayout>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'stacked',
-  );
+  const [expanded, setExpanded] = useState(false);
+  const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
+  const layout: ViewportLayout = dual ? (window.innerWidth >= 1024 ? 'split' : 'stacked')
+    : activeTab === 'targets' ? 'pre' : 'board';
 
+  const [firstMarker, setFirstMarker] = useState<PlanPoint>();
   const [pending, setPending] = useState<PlanPoint>();
   const [editPairIndex, setEditPairIndex] = useState<number>();
   const [selected, setSelected] = useState(-1);
@@ -128,10 +139,14 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const boardViewerRef = useRef<PlanViewerHandle>(null);
 
   const base = `/plans/${encodeURIComponent(id)}`;
-  const {targets, pairs, raster} = draft;
+  const {targets: records, pairs, raster} = draft;
+  const targets = useMemo(() => records.map((row) => row.position), [records]);
+  const count = useMemo(() => records.filter((row) => row.enabled).length, [records]);
   const data = preview?.input === draft ? preview.data : undefined;
   const dirty = saved !== draft;
-  const canExportCsv = Boolean(data && targets.length > 0 && data.valid.every(Boolean) && draft.confirmed);
+  const outside = useMemo(() => records.flatMap((row, i) => row.enabled && data?.valid[i] === false ? [i] : []), [records, data]);
+  const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.overlaps ?? [])]), [data]);
+  const canExportCsv = Boolean(data && count && !outside.length && draft.confirmed);
   const mismatch = useMemo(
     () => isBoardFilenameMismatch(info.image, info.names.board),
     [info.image, info.names.board],
@@ -140,18 +155,40 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
 
   const change = useCallback((patch: Partial<TargetPlan>) => {
     setError('');
-    setDraft((prev) => ({
-      ...prev,
-      ...patch,
-      confirmed: patch.pairs ? false : patch.confirmed ?? prev.confirmed,
-    }));
+    dispatch(patch);
   }, []);
 
   const switchMode = useCallback((next: ActionMode) => {
+    setFirstMarker(undefined);
     setPending(undefined);
     setEditPairIndex(undefined);
     setMode(next);
   }, []);
+
+  const goTo = (tab: SidebarTab) => {
+    if (busy || tab === activeTab) return;
+    setActiveTab(tab);
+    setCursorCoords(null);
+    setHoveredTarget(-1);
+    setFocusPair({});
+    setExpanded(false);
+    switchMode(tab === 'register' ? 'anchors' : tab === 'targets' && !records.length ? 'targets' : 'browse');
+  };
+
+  const undoRedo = useCallback((action: 'undo' | 'redo') => {
+    if (busy || activeTab !== 'targets') return;
+    dispatch(action);
+    setSelected(-1);
+    setHoveredTarget(-1);
+    switchMode('browse');
+  }, [activeTab, busy, switchMode]);
+
+  const deleteTarget = useCallback((index: number) => {
+    if (busy || !records[index]) return;
+    change({targets: records.filter((_, i) => i !== index)});
+    setSelected(selected === index ? -1 : selected > index ? selected - 1 : selected);
+    switchMode('browse');
+  }, [busy, records, selected, switchMode, change]);
 
   const runTask = useCallback(
     async (task: () => Promise<void>) => {
@@ -199,7 +236,15 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
         handleSave();
         return;
       }
-      if (inInput) return;
+      if (inInput || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) return;
+      if (activeTab === 'targets' && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undoRedo(e.shiftKey ? 'redo' : 'undo');
+      }
+      if (activeTab === 'targets' && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        deleteTarget(selected);
+      }
       if (e.key === 'Escape') {
         if (pending !== undefined || editPairIndex !== undefined) {
           switchMode('anchors');
@@ -212,7 +257,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editPairIndex, handleSave, mode, pending, switchMode]);
+  }, [editPairIndex, handleSave, mode, pending, switchMode, activeTab, deleteTarget, selected, undoRedo]);
 
   useEffect(() => {
     if (draft.pairs.length < 3) {
@@ -268,28 +313,37 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const appendTargets = useCallback(
     (points: PlanPoint[]) => {
       if (points.length + targets.length > PLAN_MAX_TARGETS) throw new Error('limit');
-      const nextTargets = [...targets, ...points];
-      change({targets: nextTargets});
+      const nextTargets = [...records, ...newTargets(points, draft.nextId, group.trim())];
+      change({targets: nextTargets, nextId: draft.nextId + points.length});
       selectTargetIndex(nextTargets.length - 1);
     },
-    [change, selectTargetIndex, targets],
+    [change, selectTargetIndex, records, draft.nextId, group, targets.length],
   );
 
   const handlePick = (role: PlanRole, p: PlanPoint) => {
     if (busy) return;
+    if (mode === 'markers') {
+      if (role !== 'board') return;
+      if (!firstMarker) setFirstMarker(p);
+      else {
+        switchMode('browse');
+        runAutoAlign([firstMarker, p]);
+      }
+      return;
+    }
     if (mode === 'browse') {
       const hitRadius = Math.max(10, 16 / Math.max(0.05, zoomPercent[role] / 100));
       if (role === 'pre') {
         const idx = findNearestPointIndex(targets, p, hitRadius);
         if (idx >= 0) {
           selectTargetIndex(idx);
-          if (activeTab === 'register') setActiveTab('targets');
+          if (activeTab === 'register') goTo('targets');
         }
       } else if (data?.board.length) {
-        const idx = findNearestPointIndex(data.board, p, hitRadius);
+        const idx = findNearestPointIndex(data.board, p, hitRadius, (i) => activeTab !== 'export' || records[i].enabled);
         if (idx >= 0) {
           selectTargetIndex(idx);
-          if (activeTab === 'register') setActiveTab('targets');
+          if (activeTab === 'register') goTo('targets');
         }
       }
       return;
@@ -323,7 +377,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
     }
 
     if (role === 'pre' && mode === 'move' && selected >= 0) {
-      change({targets: targets.map((v, i) => (i === selected ? p : v))});
+      change({targets: records.map((v, i) => (i === selected ? {...v, position: p} : v))});
       switchMode('browse');
     }
   };
@@ -336,18 +390,18 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
     }
     const hitRadius = Math.max(10, 16 / Math.max(0.05, zoomPercent[role] / 100));
     const list = role === 'pre' ? targets : data?.board ?? [];
-    const idx = list.length ? findNearestPointIndex(list, p, hitRadius) : -1;
+    const idx = list.length ? findNearestPointIndex(list, p, hitRadius, (i) => activeTab !== 'export' || records[i].enabled) : -1;
     if (idx !== hoveredTarget) setHoveredTarget(idx);
   };
 
-  const runAutoAlign = () => {
+  const runAutoAlign = (centers?: PlanPair) => {
     const perform = () => {
       void runTask(async () => {
-        if (localMarkersOnly && !plateBoundsRef.current) throw new Error('markers');
+        if (!centers && localMarkersOnly && !plateBoundsRef.current) throw new Error('markers');
         const matched = await apiFetch<PlanPair[]>(`${base}/markers`, {
           method: 'POST',
           headers: JSON_HEADERS,
-          body: JSON.stringify(localMarkersOnly ? plateBoundsRef.current : null),
+          body: JSON.stringify(centers ? {centers} : localMarkersOnly ? plateBoundsRef.current : null),
         });
         change({pairs: matched});
         switchMode('browse');
@@ -421,7 +475,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   if (pending) anchors[editPairIndex ?? pairs.length] = pending;
 
   const failure = error || (preview?.input === draft ? preview.error : undefined);
-  const promptText =
+  const promptText = mode === 'markers' ? (firstMarker ? t.planning.secondMarker : t.planning.firstMarker) :
     mode === 'anchors'
       ? pending
         ? t.planning.promptPairBoard
@@ -430,7 +484,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
         ? t.planning.promptMoveTarget
         : mode === 'targets'
           ? t.planning.promptPickTargets
-          : t.planning.promptBrowse;
+          : activeTab === 'export' ? t.planning.reviewHint : t.planning.originHint;
 
   const totalTargetPages = Math.max(1, Math.ceil(targets.length / TARGET_PAGE_SIZE));
   const safePage = Math.min(targetPage, totalTargetPages - 1);
@@ -452,8 +506,8 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
     );
 
   const targetsBadge = (
-    <Tag color={data?.valid.includes(false) ? 'error' : targets.length > 0 ? 'processing' : 'default'}>
-      {targets.length}
+    <Tag color={outside.length > 0 ? 'error' : targets.length > 0 ? 'processing' : 'default'}>
+      {count}
     </Tag>
   );
 
@@ -480,66 +534,6 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
               : undefined
         }
         onHome={handleExit}
-        center={
-          <div className="plan-header-tools">
-            <div className="view-tabs" role="toolbar" aria-label="Editor tools">
-              <button
-                type="button"
-                className={mode === 'browse' ? 'is-active' : ''}
-                disabled={busy}
-                onClick={() => switchMode('browse')}
-              >
-                <MousePointer size={13} />
-                <span><TranslatedText text={t.planning.modeBrowse} /></span>
-              </button>
-              <button
-                type="button"
-                className={mode === 'anchors' ? 'is-active' : ''}
-                disabled={busy}
-                onClick={() => {
-                  switchMode('anchors');
-                  setActiveTab('register');
-                }}
-              >
-                <Crosshair size={13} />
-                <span><TranslatedText text={t.planning.modePair} /></span>
-              </button>
-              <button
-                type="button"
-                className={mode === 'targets' ? 'is-active' : ''}
-                disabled={busy}
-                onClick={() => {
-                  switchMode('targets');
-                  setActiveTab('targets');
-                }}
-              >
-                <Plus size={13} />
-                <span><TranslatedText text={t.planning.modePickTargets} /></span>
-              </button>
-            </div>
-
-            <div className="plan-layout-switch" role="group" aria-label="Viewport layout">
-              {(
-                [
-                  {key: 'split', icon: <Columns2 size={14} />, title: t.planning.layoutSideBySide},
-                  {key: 'stacked', icon: <Rows2 size={14} />, title: t.planning.layoutStacked},
-                  {key: 'pre', icon: <span className="plan-layout-chip">Pre</span>, title: t.planning.layoutSinglePre},
-                  {key: 'board', icon: <span className="plan-layout-chip">Plate</span>, title: t.planning.layoutSingleBoard},
-                ] as const
-              ).map((item) => (
-                <Tooltip key={item.key} title={item.title}>
-                  <button
-                    type="button"
-                    className={`wb-layout-btn${layout === item.key ? ' is-active' : ''}`}
-                    onClick={() => setLayout(item.key)}
-                  >
-                    {item.icon}
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          </div>
-        }
         actions={
           <Button
             type="primary"
@@ -551,6 +545,30 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
           </Button>
         }
       />
+
+          <div className="plan-steps" role="tablist">
+            {(
+              [
+                {key: 'register', num: '01', label: t.planning.tabRegistration, badge: registerBadge},
+                {key: 'targets', num: '02', label: t.planning.tabTargets, badge: targetsBadge},
+                {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.key}
+                className={`plan-tab-btn${activeTab === tab.key ? ' is-active' : ''}`}
+                disabled={busy || (tab.key === 'export' && (!count || pairs.length < 3 || !affineStats.valid))}
+                onClick={() => goTo(tab.key)}
+              >
+                <span className="plan-tab-num">{tab.num}</span>
+                <span className="plan-tab-label"><TranslatedText text={tab.label} /></span>
+                {tab.badge}
+              </button>
+            ))}
+          </div>
 
       <div className="plan-workspace">
         <section className="plan-stage">
@@ -569,6 +587,29 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
             )}
           </div>
 
+          <div className="plan-canvas-row">
+            {activeTab !== 'export' && (
+              <div role="toolbar" className="plan-tools" aria-label={t.planning.tabTargets}>
+                {[
+                  {label: t.planning.modeBrowse, icon: <MousePointer />, active: mode === 'browse', run: () => switchMode('browse')},
+                  ...(activeTab === 'register' ? [
+                    {label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')},
+                  ] : [
+                    {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
+                    {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
+                    {label: t.planning.deleteTarget, icon: <Trash2 />, disabled: selected < 0, run: () => deleteTarget(selected)},
+                    {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
+                    {label: t.planning.redoEdit, icon: <Redo2 />, disabled: !history.future.length, run: () => undoRedo('redo')},
+                    {label: expanded ? t.planning.hideBoard : t.planning.showBoard, icon: <Columns2 />, active: expanded, run: () => setExpanded(!expanded)},
+                  ]),
+                ].map((tool) => (
+                  <Tooltip key={tool.label} title={tool.label} placement="right">
+                    <button aria-label={tool.label} aria-pressed={tool.active} disabled={busy || tool.disabled}
+                      onClick={tool.run}>{tool.icon}</button>
+                  </Tooltip>
+                ))}
+              </div>
+            )}
           <div className={`plan-viewports layout-${layout}`}>
             {rolesToRender.map((role) => {
               const isBoard = role === 'board';
@@ -628,17 +669,20 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                       id={id}
                       info={info}
                       role={role}
-                      anchors={isBoard ? pairs.map((pair) => pair[1]) : anchors}
+                      anchors={isBoard && firstMarker ? [firstMarker] : activeTab !== 'register' && !showAnchors ? [] : isBoard ? pairs.map((pair) => pair[1]) : anchors}
+                      records={records}
+                      warnings={warnings}
+                      review={activeTab === 'export'}
                       targets={isBoard ? data?.board ?? [] : targets}
                       valid={data?.valid}
-                      footprint={data?.footprints?.[isBoard ? 1 : 0]}
-                      regions={isBoard ? data?.polygons : undefined}
-                      originals={isBoard && (originals || draft.append) ? info.outlines : undefined}
+                      footprint={showBeam ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
+                      regions={activeTab === 'export' || showRegions ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
+                      originals={isBoard && ((activeTab !== 'export' && originals) || draft.append) ? info.outlines : undefined}
                       selected={selected}
                       hoveredTarget={hoveredTarget}
                       editingAnchorIndex={editPairIndex}
                       focus={isBoard ? focusPair.board : focusPair.pre}
-                      cursorMode={mode}
+                      cursorMode={mode === 'markers' ? 'anchors' : mode}
                       onPick={(p) => handlePick(role, p)}
                       onHover={(p) => handleHover(role, p)}
                       onZoomChange={(z) => setZoomPercent((prev) => ({...prev, [role]: z}))}
@@ -656,6 +700,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
             })}
           </div>
 
+          </div>
           <footer className="plan-stage-footer">
             <div className="plan-legend-items">
               <span><i className="legend-swatch swatch-anchor" />{t.planning.legendLandmark}</span>
@@ -690,30 +735,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
         </section>
 
         <aside className="plan-sidebar" aria-label="Planning controls">
-          <div className="plan-sidebar-tabs" role="tablist">
-            {(
-              [
-                {key: 'register', num: '01', label: t.planning.tabRegistration, badge: registerBadge},
-                {key: 'targets', num: '02', label: t.planning.tabTargets, badge: targetsBadge},
-                {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.key}
-                className={`plan-tab-btn${activeTab === tab.key ? ' is-active' : ''}`}
-                onClick={() => setActiveTab(tab.key)}
-              >
-                <span className="plan-tab-num">{tab.num}</span>
-                <span className="plan-tab-label"><TranslatedText text={tab.label} /></span>
-                {tab.badge}
-              </button>
-            ))}
-          </div>
-
-          <div className="plan-sidebar-body">
+          <div className="plan-sidebar-body" key={activeTab}>
             {activeTab === 'register' && (
               <div className="plan-tab-pane">
                 {pairs.length < 3 ? (
@@ -749,7 +771,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                       icon={<Sparkles size={14} />}
                       type="primary"
                       disabled={busy}
-                      onClick={runAutoAlign}
+                      onClick={() => runAutoAlign()}
                     >
                       <TranslatedText text={t.planning.autoAlign} />
                     </Button>
@@ -761,6 +783,10 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                       <TranslatedText text={t.planning.modePair} />
                     </Button>
                   </div>
+                  <Button disabled={busy} type={mode === 'markers' ? 'primary' : 'default'}
+                    onClick={() => switchMode(mode === 'markers' ? 'browse' : 'markers')}>
+                    {mode === 'markers' ? t.common.cancel : t.planning.pickMarkers}
+                  </Button>
                   <div className="plan-check-stack">
                     <Checkbox
                       checked={localMarkersOnly}
@@ -860,7 +886,24 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
 
             {activeTab === 'targets' && (
               <div className="plan-tab-pane">
-                {data?.valid.includes(false) && (
+                {pairs.length < 3 && <Alert type="warning" message={t.planning.pairsNeedThree} />}
+                <div className="plan-section-card">
+                  <div className="plan-action-row">
+                    <Button type={mode === 'targets' ? 'primary' : 'default'} disabled={busy}
+                      onClick={() => switchMode('targets')} icon={<Plus size={14} />}>{t.planning.modePickTargets}</Button>
+                    <Button type={mode === 'browse' ? 'primary' : 'default'} disabled={busy}
+                      onClick={() => switchMode('browse')}>{t.planning.modeBrowse}</Button>
+                  </div>
+                  <Input size="small" maxLength={48} value={group} placeholder={t.planning.groupForNew}
+                    aria-label={t.planning.groupForNew} onChange={(e) => setGroup(e.target.value)} />
+                  <div className="plan-layers" aria-label={t.planning.layers}>
+                    <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
+                    <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                    <Checkbox checked={showRegions} onChange={(e) => setShowRegions(e.target.checked)}>{t.planning.legendExportArea}</Checkbox>
+                  </div>
+                </div>
+                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
+                {outside.length > 0 && (
                   <Alert type="error" showIcon message={t.planning.targetsOutOfBounds} />
                 )}
 
@@ -921,7 +964,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                 {selected >= 0 && targets[selected] && (
                   <div className="plan-selected-card">
                     <div className="plan-selected-head">
-                      <strong><TranslatedText text={t.planning.targetSelectedLabel(selected)} /></strong>
+                      <strong><TranslatedText text={t.planning.targetSelectedLabel(records[selected].id - 1)} /></strong>
                       <div className="plan-list-row-actions">
                         <Button
                           size="small"
@@ -943,15 +986,28 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                           danger
                           icon={<Trash2 size={13} />}
                           disabled={busy}
-                          onClick={() => {
-                            const nextTargets = targets.filter((_, i) => i !== selected);
-                            change({targets: nextTargets});
-                            selectTargetIndex(Math.min(selected, nextTargets.length - 1));
-                            switchMode('browse');
-                          }}
+                          onClick={() => deleteTarget(selected)}
                         />
                       </div>
                     </div>
+                    <div className="plan-action-row">
+                      {(['name', 'group'] as const).map((field) => (
+                        <Input key={field} size="small" maxLength={field === 'name' ? 80 : 48}
+                          aria-label={field === 'name' ? t.planning.targetName : t.planning.targetGroup}
+                          placeholder={field === 'name' ? t.planning.targetName : t.planning.targetGroup}
+                          value={records[selected][field]} disabled={busy}
+                          onChange={(e) => change({targets: records.map((row, i) => i === selected ? {...row, [field]: e.target.value} : row)})} />
+                      ))}
+                    </div>
+                    <Checkbox checked={records[selected].enabled} disabled={busy}
+                      onChange={(e) => change({targets: records.map((row, i) => i === selected ? {...row, enabled: e.target.checked} : row)})}>
+                      {t.planning.includeTarget}
+                    </Checkbox>
+                    {records[selected].group && <Checkbox disabled={busy}
+                      checked={records.every((row) => row.group !== records[selected].group || row.enabled)}
+                      onChange={(e) => change({targets: records.map((row) => row.group === records[selected].group ? {...row, enabled: e.target.checked} : row)})}>
+                      {t.planning.editGroup} · {records[selected].group}
+                    </Checkbox>}
                     <div className="plan-kv-grid">
                       <span>Pre (px)</span>
                       <code>{formatPoint(targets[selected], 2)}</code>
@@ -1013,6 +1069,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                               okButtonProps: {danger: true},
                               cancelText: t.common.cancel,
                               onOk: () => {
+                                switchMode('browse');
                                 change({targets: []});
                                 selectTargetIndex(-1);
                               },
@@ -1028,10 +1085,10 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                       {pagedTargets.map((p, offset) => {
                         const idx = pageStart + offset;
                         const isSelected = idx === selected;
-                        const isInvalid = data?.valid[idx] === false;
+                        const isInvalid = records[idx].enabled && (data?.valid[idx] === false || warnings.has(idx));
                         return (
                           <div
-                            key={idx}
+                            key={records[idx].id}
                             role="button"
                             tabIndex={0}
                             className={`plan-list-row is-clickable${isSelected ? ' is-selected' : ''}${isInvalid ? ' is-invalid' : ''}`}
@@ -1045,9 +1102,12 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                           >
                             <div className="plan-list-row-main">
                               <div className="plan-list-row-title">
-                                <Tag className="plan-target-tag">#{idx + 1}</Tag>
+                                <Tag className="plan-target-tag">#{records[idx].id}</Tag>
+                                {!records[idx].enabled && <Tag>{t.planning.excluded}</Tag>}
+                                {isInvalid && <strong>!</strong>}
                                 <span className="plan-target-coords">{formatPoint(p, 1)} px</span>
                               </div>
+                              <small>{[records[idx].name, records[idx].group].filter(Boolean).join(' · ')}</small>
                             </div>
                             <div className="plan-list-row-actions">
                               <Button
@@ -1058,15 +1118,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                                 disabled={busy}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  const nextTargets = targets.filter((_, j) => j !== idx);
-                                  change({targets: nextTargets});
-                                  selectTargetIndex(
-                                    selected === idx
-                                      ? Math.min(idx, nextTargets.length - 1)
-                                      : selected > idx
-                                        ? selected - 1
-                                        : selected,
-                                  );
+                                  deleteTarget(idx);
                                 }}
                               />
                             </div>
@@ -1082,6 +1134,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
             {activeTab === 'export' && (
               <div className="plan-tab-pane">
                 <div className="plan-section-card">
+                  <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} />
                   <div className="plan-kv-grid">
                     <span>{t.planning.imageFileLabel}</span>
                     <code title={info.image}>{info.image}</code>
@@ -1206,6 +1259,13 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                 </div>
               </div>
             )}
+          </div>
+          <div className="plan-step-action">
+            <Button block type={activeTab === 'export' ? 'default' : 'primary'}
+              disabled={busy || (activeTab !== 'export' && (!data || (activeTab === 'targets' && !count)))}
+              onClick={() => goTo(activeTab === 'targets' ? 'export' : 'targets')}>
+              {activeTab === 'register' ? t.planning.nextTargets : activeTab === 'targets' ? t.planning.nextExport : t.planning.backTargets}
+            </Button>
           </div>
         </aside>
       </div>

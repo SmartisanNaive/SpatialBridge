@@ -1,7 +1,7 @@
 import {forwardRef, useEffect, useImperativeHandle, useRef} from 'react';
 import OpenSeadragon from 'openseadragon';
 import {apiUrl} from '../api';
-import type {PlanInfo, PlanPair, PlanPoint, PlanRole} from '../types';
+import type {AcquisitionTarget, PlanInfo, PlanPair, PlanPoint, PlanRole} from '../types';
 
 export interface PlanViewerHandle {
   fit: () => void;
@@ -19,6 +19,9 @@ interface Props {
   role: PlanRole;
   info: PlanInfo;
   anchors: PlanPoint[];
+  records: AcquisitionTarget[];
+  warnings: Set<number>;
+  review: boolean;
   targets: PlanPoint[];
   valid?: boolean[];
   selected: number;
@@ -113,7 +116,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
 
     if (options?.showLabel !== false && label) {
-      drawLabel(ctx, label, x + radius + 4, y - radius + 1, color);
+      drawLabel(ctx, label, x + radius + 4, y - radius + 1, '#ffffff');
     }
   };
 
@@ -133,7 +136,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
   if (props.role === 'board') {
     for (let i = 0; i < props.info.teach.length; i += 1) {
       const p = props.info.teach[i];
-      if (inBounds(p)) marker(p, `T${i + 1}`, '#f6bf62');
+      if (inBounds(p)) marker(p, `T${i + 1}`, '#ce8621');
     }
   }
 
@@ -142,7 +145,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     const p = props.anchors[i];
     if (!inBounds(p)) continue;
     const isEditing = props.editingAnchorIndex === i;
-    marker(p, `A${i + 1}`, isEditing ? '#ffd166' : '#7cdaff', {active: isEditing});
+    marker(p, `A${i + 1}`, isEditing ? '#ffd166' : '#369de5', {active: isEditing});
   }
 
   // Targets + footprints + export polygons with culling & label decluttering
@@ -160,7 +163,9 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
 
   for (let i = 0; i < props.targets.length; i += 1) {
     const p = props.targets[i];
-    const region = props.regions?.[i];
+    const row = props.records[i];
+    if (!row || (!row.enabled && props.review)) continue;
+    const region = row.enabled ? props.regions?.[i] : undefined;
     const pointVisible = inBounds(p);
     const regionVisible = region ? region.some(inBounds) : false;
     if (!pointVisible && !regionVisible) continue;
@@ -175,7 +180,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
       outline(region);
     }
 
-    if (props.footprint && pointVisible) {
+    if (row.enabled && props.footprint && pointVisible) {
       const {x, y} = pixel(p);
       const [[a, b], [c, d]] = props.footprint;
       ctx.save();
@@ -193,8 +198,9 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     if (pointVisible) {
       const {x, y} = pixel(p);
       const showLabel = isSelected || isHovered || canPlaceLabel(x, y);
-      const color = isOut ? '#ff7b72' : isSelected ? '#ff98b3' : '#6ef2be';
-      marker(p, String(i + 1), color, {
+      const warning = isOut || props.warnings.has(i);
+      const color = !row.enabled ? '#ddd' : warning ? '#ff7b72' : isSelected ? '#ff98b3' : '#22b080';
+      marker(p, `${!row.enabled ? '×' : warning ? '!' : ''}${row.id}`, color, {
         active: isSelected || isHovered,
         ringColor: isHovered && !isSelected ? '#ffffff' : undefined,
         showLabel,
@@ -352,6 +358,9 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     role,
     info,
     props.anchors,
+    props.records,
+    props.review,
+    props.warnings,
     props.targets,
     props.valid,
     props.selected,

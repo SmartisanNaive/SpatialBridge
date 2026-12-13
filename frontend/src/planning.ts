@@ -73,10 +73,11 @@ export function buildPlanExportFilename(misName: string, id: string, kind: 'mis'
   return `${stem}-${id.slice(0, 8)}-${kind === 'mis' ? 'draft' : 'targets'}.${kind}`;
 }
 
-export function findNearestPointIndex(points: PlanPoint[], cursor: PlanPoint, maxDistance: number): number {
+export function findNearestPointIndex(points: PlanPoint[], cursor: PlanPoint, maxDistance: number, include?: (i: number) => boolean): number {
   let bestIndex = -1;
   let bestDistance = maxDistance;
   for (let i = 0; i < points.length; i += 1) {
+    if (include && !include(i)) continue;
     const d = Math.hypot(points[i][0] - cursor[0], points[i][1] - cursor[1]);
     if (d <= bestDistance) {
       bestDistance = d;
@@ -182,6 +183,7 @@ const messages: Record<string, [string, string]> = {
   bounds: ['标定点或选点超出图像范围，请核对工作板图。', 'Landmarks or targets are outside image bounds. Check the working plate image.'],
   missing: ['找不到该规划，请重新导入。', 'Plan not found. Import again.'],
   busy: ['当前规划正在处理中，请稍候再试。', 'This plan is currently processing. Please try again shortly.'],
+  ambiguous: ['板图包含多个标记，请在板图上指定两个对应标记。', 'Multiple markers detected. Choose two matching plate markers.'],
   markers: ['自动匹配失败。请调整板图范围或手动配对。', 'Automatic matching failed. Adjust the plate view or pair landmarks manually.'],
   degenerate: ['请在两幅图中选择至少三组不共线的对应点。', 'Choose at least three non-collinear landmark pairs.'],
   regions: ['请检查区域边长、采集方法和步长设置。', 'Check area size, acquisition method, and raster settings.'],
