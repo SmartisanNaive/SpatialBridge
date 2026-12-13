@@ -53,6 +53,8 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         <div className="plan-kv-grid">
           <span>{t.planning.imageFileLabel}</span>
           <code title={info.image}>{info.image}</code>
+          <span>{t.planning.boardTitle}</span>
+          <code title={info.names.board}>{info.names.board}</code>
           <span>{t.planning.methodLabel}</span>
           <code title={info.method ?? ''}>{info.method || t.planning.methodMissing}</code>
         </div>

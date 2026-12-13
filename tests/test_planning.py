@@ -119,6 +119,27 @@ def test_new_plan_requires_calibration_template(tmp_path):
         assert client.get('/api/plans').json() == []
 
 
+def test_board_name_is_advisory_but_teach_points_must_fit(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        for width, expected in [(51, 200), (50, 400)]:
+            names = dict(pre='pre.png', board='board_multires.png', mis='plate.mis')
+            key = client.post('/api/plans', json=names).json()['id']
+            base = f'/api/plans/{key}'
+            image = io.BytesIO()
+            Image.new('L', (width, 100)).save(image, 'PNG')
+            for role in names:
+                blob = TEMPLATE if role == 'mis' else image.getvalue()
+                headers = {'X-Chunk-SHA256': hashlib.sha256(blob).hexdigest()}
+                assert client.put(f'{base}/inputs/{role}?offset=0', content=blob, headers=headers).is_success
+            response = client.post(f'{base}/prepare')
+            assert response.status_code == expected
+            if expected == 200:
+                assert response.json()['image'] == 'board.png'
+                assert response.json()['names']['board'] == 'board_multires.png'
+            else:
+                assert response.json()['detail'] == 'bounds'
+
+
 def test_legacy_plan_attach_and_reproduce_script(tmp_path):
     key = '1' * 32
     folder = tmp_path / 'data' / 'plans' / key

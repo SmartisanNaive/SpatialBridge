@@ -14,6 +14,7 @@ import {TranslatedText, useI18n} from '../i18n';
 import {
   PLAN_CHUNK_BYTES,
   formatPlanBytes,
+  isBoardFilenameMismatch,
   planError,
   validatePlanFile,
   type PlanInputRole,
@@ -32,6 +33,36 @@ type HistoryItem = {
 };
 
 
+function TemplateReference({file, board}: {file: File; board?: File}) {
+  const {t, language} = useI18n();
+  const [preview, setPreview] = useState<{file: File; image: string} | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    // Preview only. The server validates calibration and plate bounds on import.
+    void file.text().then((xml) => {
+      if (!active || /<!DOCTYPE/i.test(xml)) return '';
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      return doc.querySelector('ImagingSequence > ImageFile')?.textContent?.trim() ?? '';
+    }).catch(() => '').then((image) => {
+      if (active) setPreview({file, image});
+    });
+    return () => {active = false;};
+  }, [file]);
+
+  if (preview?.file !== file) return <Spin size="small" />;
+  const {image} = preview;
+  if (!image) return <Alert type="warning" showIcon message={planError(new Error('template'), language)} />;
+  const mismatch = board && isBoardFilenameMismatch(image, board.name);
+  return (
+    <div aria-live="polite" className="plan-board-reference">
+      <div>{t.planning.imageFileLabel}：<strong>{image.split(/[\\/]/).pop()}</strong></div>
+      {board && <div>{t.planning.boardTitle}：<strong>{board.name}</strong></div>}
+      {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
+    </div>
+  );
+}
+
 interface PlannerProps {
   planId?: string;
   onSelectPlan: (id?: string) => void;
@@ -44,7 +75,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [openingPlan, setOpeningPlan] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
-  const roles: PlanInputRole[] = ['pre', 'board', 'mis'];
+  const roles: PlanInputRole[] = ['mis', 'board', 'pre'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
   const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
   const [uploadState, setUploadState] = useState<{
@@ -352,14 +383,17 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                         <small><TranslatedText text={t.planning.dropOrClick} /></small>
                       </button>
                     )}
+                    {role === 'mis' && file && <TemplateReference file={file} board={files.board} />}
                   </div>
                 );
               })}
             </div>
 
-            <Typography.Paragraph type="secondary" className="plan-template-note">
-              <TranslatedText text={t.planning.templateHint} />
-            </Typography.Paragraph>
+            {!files.mis && (
+              <Typography.Paragraph type="secondary" className="plan-template-note">
+                <TranslatedText text={t.planning.templateHint} />
+              </Typography.Paragraph>
+            )}
 
             {uploadState && (
               <div className="upload-progress-block" role="status">
