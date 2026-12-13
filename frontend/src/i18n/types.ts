@@ -36,6 +36,17 @@ export interface Translations {
     cancelled: string;
     paused: string;
   };
+  workspace: {
+    title: string;
+    before: string;
+    after: string;
+    plan: string;
+    analyze: string;
+    planDesc: string;
+    analysisDesc: string;
+    openPlan: string;
+    openAnalysis: string;
+  };
   home: {
     brandSubtitle: string;
     processingCount: (count: number) => string;
@@ -411,7 +422,6 @@ export interface Translations {
     missingReport: string;
   };
   planning: {
-    entryButton: string;
     tagline: string;
     heroTitle: string;
     heroDesc: string;
@@ -543,7 +553,6 @@ export interface Translations {
     excluded: string;
     groupForNew: string;
     originHint: string;
-    postAnalysis: string;
     autoSize: string;
     rasterFootprint: (x: number, y: number) => string;
     squareSideLabel: string;

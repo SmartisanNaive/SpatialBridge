@@ -3,8 +3,9 @@ import test from 'node:test';
 import {hasViewport, parseRoute, projectName, projectStatusLabel, screenTransitionKey, selectInitialViewport} from '../src/flow.ts';
 
 test('hash routes preserve project ids and planning ids and fall back to home', () => {
-  assert.deepEqual(parseRoute(''), {kind: 'planning'});
+  assert.deepEqual(parseRoute(''), {kind: 'home'});
   assert.deepEqual(parseRoute('#/'), {kind: 'home'});
+  assert.deepEqual(parseRoute('#/analysis'), {kind: 'analysis'});
   assert.deepEqual(parseRoute('#/planning'), {kind: 'planning'});
   assert.deepEqual(parseRoute('#/planning/abc-123'), {kind: 'planning', id: 'abc-123'});
   assert.deepEqual(parseRoute('#/projects/a%2Fb'), {kind: 'project', id: 'a/b'});
@@ -43,6 +44,7 @@ test('only a valid tab session supplies the initial viewport', () => {
 test('screen transition key stays stable across queued and running processing states', () => {
   const route = {kind: 'project', id: 'proj-1'} as const;
   assert.equal(screenTransitionKey({kind: 'home'}, null, false), 'home');
+  assert.equal(screenTransitionKey({kind: 'analysis'}, null, false), 'analysis');
   assert.equal(screenTransitionKey({kind: 'planning'}, null, false), 'planning');
   assert.equal(screenTransitionKey({kind: 'planning', id: 'p1'}, null, false), 'planning-p1');
   assert.equal(screenTransitionKey(route, null, true), 'project-proj-1-loading');

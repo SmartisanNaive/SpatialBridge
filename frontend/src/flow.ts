@@ -1,4 +1,5 @@
-export type AppRoute = {kind: 'planning'; id?: string} | {kind: 'home'} | {kind: 'project'; id: string};
+export type AnalysisRoute = {kind: 'analysis'} | {kind: 'project'; id: string};
+export type AppRoute = {kind: 'planning'; id?: string} | {kind: 'home'} | AnalysisRoute;
 
 export type ProjectLike = {id: string; source_dir?: string; project_name?: string; created_at?: string; status: string};
 export type ViewLike = {viewport?: Record<string, unknown> | null; settings?: Record<string, unknown>};
@@ -9,7 +10,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseRoute(hash?: string): AppRoute {
   const value = hash ?? (typeof window === 'undefined' ? '' : window.location.hash);
-  if (!value || value === '#/planning' || value === '#/planning/') return {kind: 'planning'};
+  if (value === '#/analysis' || value === '#/analysis/') return {kind: 'analysis'};
+  if (value === '#/planning' || value === '#/planning/') return {kind: 'planning'};
   const planMatch = value.match(/^#\/planning\/([^/]+)$/);
   if (planMatch) {
     try { return {kind: 'planning', id: decodeURIComponent(planMatch[1])}; } catch { return {kind: 'planning'}; }
@@ -112,7 +114,7 @@ export function screenTransitionKey(
   projectLoading: boolean,
 ): string {
   if (route.kind === 'planning') return route.id ? `planning-${route.id}` : 'planning';
-  if (route.kind === 'home') return 'home';
+  if (route.kind !== 'project') return route.kind;
   if (projectLoading || !activeProject || activeProject.id !== route.id) {
     return `project-${route.id}-loading`;
   }

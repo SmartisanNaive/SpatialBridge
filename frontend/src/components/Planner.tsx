@@ -21,6 +21,7 @@ import {
 import type {PlanInfo, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
 import PlanningEditor from './PlanningEditor';
+import './ProjectHome.css';
 import './planning.css';
 
 type Session = {id: string; info: PlanInfo; plan?: TargetPlan | null};
@@ -264,12 +265,11 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
 
   return (
     <div className="planning-page">
-      <AppHeader onHome={onHome} tagline={t.planning.tagline} />
+      <AppHeader onHome={uploadState ? undefined : onHome} tagline={t.planning.tagline} />
       <main className="plan-home">
         <section className="home-intro">
           <Typography.Title><TranslatedText text={t.planning.heroTitle} /></Typography.Title>
           <Typography.Paragraph><TranslatedText text={t.planning.heroDesc} /></Typography.Paragraph>
-          <Button onClick={onHome}><TranslatedText text={t.planning.postAnalysis} /> →</Button>
         </section>
 
         <div className="home-grid">

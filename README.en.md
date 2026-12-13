@@ -25,7 +25,7 @@
 
 ---
 
-SpatialBridge opens in **Bruker MALDI Target Planning**. Generate a flexImaging `.mis` draft and a coordinate CSV before acquisition, without an SBD or post-acquisition image.
+Choose **Acquisition script generator** or **Registration & analysis** on the home screen. Generate a flexImaging `.mis` draft and a coordinate CSV before acquisition, without an SBD or post-acquisition image.
 
 ## Pre-acquisition planning (experimental)
 
@@ -36,7 +36,7 @@ SpatialBridge opens in **Bruker MALDI Target Planning**. Generate a flexImaging 
 
 ## Post-acquisition analysis
 
-Select **Post-acquisition analysis**. SpatialBridge links laser sampling positions in microscopy images to SCiLS SBD spots. After registration, click a grid point to read its raw centroid spectrum, inspect saved mean spectra, or extract m/z windows and apply ion heat map overlays onto the canvas.
+Select **Registration & analysis**. SpatialBridge links laser sampling positions in microscopy images to SCiLS SBD spots. After registration, click a grid point to read its raw centroid spectrum, inspect saved mean spectra, or extract m/z windows and apply ion heat map overlays onto the canvas.
 
 ![SpatialBridge single-cell MALDI signal registration workflow](docs/images/workflow.png)
 
@@ -99,7 +99,7 @@ bun run --cwd frontend build
 uv run spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
 ```
 
-Open `http://127.0.0.1:8000`; a single process serves the frontend, API, tiles, and downloads. Rebuild the frontend (`bun run --cwd frontend build`) and refresh after frontend edits, or restart the server after backend changes (see [updating code during development](docs/deployment.md#24-开发时更新代码)). If `参考数据/` is present at the repo root, click “载入内置示例” (load built-in demo) under “Post-acquisition analysis”.
+Open `http://127.0.0.1:8000`; a single process serves the frontend, API, tiles, and downloads. Rebuild the frontend (`bun run --cwd frontend build`) and refresh after frontend edits, or restart the server after backend changes (see [updating code during development](docs/deployment.md#24-开发时更新代码)). If `参考数据/` is present at the repo root, click “载入内置示例” (load built-in demo) under “Registration & analysis”.
 
 > [!NOTE]
 > `uv`'s `.venv` stores absolute paths. After moving or renaming the repository directory, remove `.venv` and re-run `uv sync --locked --extra tiles --extra dev` (and re-run `bun install --cwd frontend --frozen-lockfile` if needed).

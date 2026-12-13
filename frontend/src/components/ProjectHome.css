@@ -191,27 +191,6 @@
   color: #9ba7a2 !important;
 }
 
-.home-intro-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.home-planning-entry {
-  border-color: #cbe0d6;
-  background: #eaf4ef;
-  color: #225447;
-  font-weight: 500;
-}
-
-.home-planning-entry:hover:not(:disabled) {
-  border-color: var(--green) !important;
-  background: #dff0e8 !important;
-  color: var(--green-dark) !important;
-}
-
 .upload-tiff-channel {
   display: flex;
   flex-wrap: wrap;
