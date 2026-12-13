@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Automatic registration, spot lookup and spectrum reading for pre/post-acquisition microscopy and MALDI spatial data
+  Plan Bruker MALDI acquisition from microscopy targets and generate flexImaging sequence drafts
 </p>
 
 <p align="center">
@@ -25,7 +25,18 @@
 
 ---
 
-SpatialBridge links laser sampling positions in microscopy images to SCiLS SBD spots. After registration, click a grid point to read its raw centroid spectrum, inspect saved mean spectra, or extract m/z windows and apply ion heat map overlays onto the canvas.
+SpatialBridge opens in **Bruker MALDI Target Planning**. Generate a flexImaging `.mis` draft and a coordinate CSV before acquisition, without an SBD or post-acquisition image.
+
+## Pre-acquisition planning (experimental)
+
+1. Import the micrograph, the working plate image and its `.mis` or `.bak` template. Check the orientation, origin and scale against `ImageFile`. At least three non-collinear `TeachPoint` entries are required. Microscopy TIFFs use the default channel.
+2. Match fiducials automatically or pair at least three distributed, non-collinear landmarks. Click targets or paste one `x,y` pair per line in native microscopy pixels, measured from the upper left. Save the plan to resume later.
+3. Verify the coordinate frame and stage units (assumed µm). Each target produces a polygon centered on the projected position, with nominal width and height equal to the X and Y raster steps. Enter missing steps or override the dimensions with a custom square side. Existing areas are replaced by default. Append to keep them.
+4. Review the draft in flexImaging. Preserve relative image and method paths. The CSV contains continuous coordinates, while polygon vertices use integer plate pixels. Rounding, overlap and raster placement affect coverage. Instrument behavior, including `Enabled`, has not been verified. One area does not guarantee one acquisition point.
+
+## Post-acquisition analysis
+
+Select **Post-acquisition analysis**. SpatialBridge links laser sampling positions in microscopy images to SCiLS SBD spots. After registration, click a grid point to read its raw centroid spectrum, inspect saved mean spectra, or extract m/z windows and apply ion heat map overlays onto the canvas.
 
 ![SpatialBridge single-cell MALDI signal registration workflow](docs/images/workflow.png)
 
@@ -88,7 +99,7 @@ bun run --cwd frontend build
 uv run spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/dist --port 8000
 ```
 
-Open `http://127.0.0.1:8000`; a single process serves the frontend, API, tiles, and downloads. Rebuild the frontend (`bun run --cwd frontend build`) and refresh after frontend edits, or restart the server after backend changes (see [updating code during development](docs/deployment.md#24-开发时更新代码)). If `参考数据/` is present at the repo root, click “载入内置示例” (load built-in demo) on the home page.
+Open `http://127.0.0.1:8000`; a single process serves the frontend, API, tiles, and downloads. Rebuild the frontend (`bun run --cwd frontend build`) and refresh after frontend edits, or restart the server after backend changes (see [updating code during development](docs/deployment.md#24-开发时更新代码)). If `参考数据/` is present at the repo root, click “载入内置示例” (load built-in demo) under “Post-acquisition analysis”.
 
 > [!NOTE]
 > `uv`'s `.venv` stores absolute paths. After moving or renaming the repository directory, remove `.venv` and re-run `uv sync --locked --extra tiles --extra dev` (and re-run `bun install --cwd frontend --frozen-lockfile` if needed).

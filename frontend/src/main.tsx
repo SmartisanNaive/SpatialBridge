@@ -14,6 +14,7 @@ import './styles.css';
 
 // The workbench pulls in OpenSeadragon and the canvas viewer; load it only
 // when a project is opened so the home page stays light.
+const Planner = lazy(() => import('./components/Planner'));
 const Workbench = lazy(() => import('./components/Workbench').then((module) => ({default: module.Workbench})));
 
 function RedesignedApp() {
@@ -37,6 +38,11 @@ function RedesignedApp() {
   const navigateHome = () => {
     if (window.location.hash !== '#/') window.location.hash = '#/';
     else setRoute({kind: 'home'});
+  };
+  const navigatePlanning = (id?: string) => {
+    const hash = id ? `#/planning/${encodeURIComponent(id)}` : '#/planning';
+    if (window.location.hash !== hash) window.location.hash = hash;
+    else setRoute({kind: 'planning', id});
   };
   const navigateProject = (id: string) => {
     const hash = `#/projects/${encodeURIComponent(id)}`;
@@ -233,7 +239,13 @@ function RedesignedApp() {
     </div>
   );
   let content: React.ReactNode;
-  if (route.kind === 'home') {
+  if (route.kind === 'planning') {
+    content = (
+      <Suspense fallback={routeLoading}>
+        <Planner planId={route.id} onSelectPlan={navigatePlanning} onHome={navigateHome} />
+      </Suspense>
+    );
+  } else if (route.kind === 'home') {
     content = <ProjectHome projects={projects} currentProject={activeProject} onProject={handleUploadedProject} onDemo={startDemo} demoAvailable={demoAvailable} onOpen={openProject} onRetry={retryProject} onDelete={deleteProject} busy={busy} error={homeError || undefined} />;
   } else if (projectLoading || !activeProject) {
     content = routeLoading;

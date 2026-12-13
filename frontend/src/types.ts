@@ -239,3 +239,37 @@ export type HeatmapColors = Map<number, string>;
 
 export type FramePoint = {x: number; y: number; index?: number};
 export type GridSpatialIndex = {source: GridPoint[]; bucketSize: number; buckets: Map<string, number[]>};
+
+export type PlanPoint = [number, number];
+export type PlanPair = [PlanPoint, PlanPoint];
+export type PlanRole = 'pre' | 'board';
+export interface PlanInfo {
+  names: Record<PlanRole | 'mis', string>;
+  pre: PlanPoint;
+  board: PlanPoint;
+  tileSize: number;
+  image: string;
+  teach: PlanPoint[];
+  areaCount: number;
+  outlines: PlanPoint[][];
+  raster: string | null;
+  method: string | null;
+}
+export interface TargetPlan {
+  raster: PlanPoint | null;
+  append: boolean;
+  prefix: string;
+  pairs: PlanPair[];
+  targets: PlanPoint[];
+  diameter: number | null;
+  side: number | null;
+  confirmed: boolean;
+}
+export interface PlanProjection {
+  board: PlanPoint[];
+  stage: PlanPoint[];
+  valid: boolean[];
+  footprints: [PlanPair, PlanPair] | null;
+  polygons: PlanPoint[][];
+  regionsValid: boolean;
+}

@@ -1,0 +1,481 @@
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {Alert, Button, Card, Empty, Input, Progress, Spin, Tag, Typography} from 'antd';
+import {
+  CloseOutlined,
+  FileTextOutlined,
+  FolderOpenOutlined,
+  PictureOutlined,
+  SearchOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
+import {Compass} from 'lucide-react';
+import {apiFetch} from '../api';
+import {sha256Hex} from '../hash';
+import {TranslatedText, useI18n} from '../i18n';
+import {
+  PLAN_CHUNK_BYTES,
+  formatPlanBytes,
+  planError,
+  validatePlanFile,
+  type PlanInputRole,
+} from '../planning';
+import type {PlanInfo, TargetPlan} from '../types';
+import {AppHeader} from './AppHeader';
+import PlanningEditor from './PlanningEditor';
+import './planning.css';
+
+type Session = {id: string; info: PlanInfo; plan?: TargetPlan | null};
+type HistoryItem = {id: string; name: string};
+
+const roles: readonly PlanInputRole[] = ['pre', 'board', 'mis'];
+
+interface PlannerProps {
+  planId?: string;
+  onSelectPlan: (id?: string) => void;
+  onHome: () => void;
+}
+
+export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
+  const {t, language} = useI18n();
+  const [session, setSession] = useState<Session | null>(null);
+  const [openingPlan, setOpeningPlan] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
+  const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
+  const [uploadState, setUploadState] = useState<{
+    percent: number;
+    sentBytes: number;
+    totalBytes: number;
+    filename: string;
+    preparing: boolean;
+  } | null>(null);
+  const [error, setError] = useState('');
+  const inputRefs = useRef<Partial<Record<PlanInputRole, HTMLInputElement | null>>>({});
+  const abortRef = useRef<AbortController | null>(null);
+  const onSelectPlanRef = useRef(onSelectPlan);
+  onSelectPlanRef.current = onSelectPlan;
+
+  useEffect(() => {
+    if (!planId) {
+      setSession(null);
+      setOpeningPlan(false);
+      return;
+    }
+    if (session?.id === planId) return;
+    let active = true;
+    setOpeningPlan(true);
+    setError('');
+    apiFetch<Omit<Session, 'id'>>(`/plans/${encodeURIComponent(planId)}`)
+      .then((data) => {
+        if (!active) return;
+        setSession({id: planId, ...data});
+        setFiles({});
+      })
+      .catch((e) => {
+        if (!active) return;
+        setError(planError(e, language));
+        setSession(null);
+        onSelectPlanRef.current(undefined);
+      })
+      .finally(() => {
+        if (active) setOpeningPlan(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [planId, session?.id, language]);
+
+  useEffect(() => {
+    if (planId || session) return;
+    let active = true;
+    apiFetch<HistoryItem[]>('/plans')
+      .then((items) => {
+        if (active) setHistory(items);
+      })
+      .catch((e) => {
+        if (active) setError(planError(e, language));
+      });
+    return () => {
+      active = false;
+    };
+  }, [planId, session, language]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return history;
+    return history.filter((item) => item.name.toLowerCase().includes(q) || item.id.toLowerCase().includes(q));
+  }, [history, historyQuery]);
+
+  const handleFilePick = (role: PlanInputRole, file: File | undefined) => {
+    if (!file || uploadState !== null) return;
+    const errCode = validatePlanFile(role, file);
+    if (errCode) {
+      setError(planError(new Error(errCode), language));
+      return;
+    }
+    setError('');
+    setFiles((prev) => ({...prev, [role]: file}));
+  };
+
+  const clearFile = (role: PlanInputRole) => {
+    if (uploadState !== null) return;
+    setFiles((prev) => {
+      const next = {...prev};
+      delete next[role];
+      return next;
+    });
+  };
+
+  const openPlan = (id: string) => {
+    if (uploadState !== null) return;
+    setError('');
+    onSelectPlan(id);
+  };
+
+  const cancelUpload = () => {
+    abortRef.current?.abort();
+  };
+
+  const startUpload = async () => {
+    const {pre, board, mis} = files;
+    if (!pre || !board || !mis || uploadState !== null) return;
+    const totalBytes = pre.size + board.size + mis.size;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setError('');
+    setUploadState({percent: 0, sentBytes: 0, totalBytes, filename: pre.name, preparing: false});
+    let createdId = '';
+
+    try {
+      for (const role of roles) {
+        const errCode = validatePlanFile(role, files[role]!);
+        if (errCode) throw new Error(errCode);
+      }
+      const response = await apiFetch<{id: string}>('/plans', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis.name}),
+        signal: controller.signal,
+      });
+      createdId = response.id;
+      let sentBytes = 0;
+
+      for (const role of roles) {
+        const file = files[role]!;
+        for (let offset = 0; offset < file.size;) {
+          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const chunk = await file.slice(offset, offset + PLAN_CHUNK_BYTES).arrayBuffer();
+          const hash = await sha256Hex(chunk);
+          await apiFetch(`/plans/${encodeURIComponent(createdId)}/inputs/${role}?offset=${offset}`, {
+            method: 'PUT',
+            headers: {'X-Chunk-SHA256': hash},
+            body: chunk,
+            signal: controller.signal,
+          });
+          offset += chunk.byteLength;
+          sentBytes += chunk.byteLength;
+          setUploadState({
+            percent: Math.min(99, Math.floor((100 * sentBytes) / Math.max(1, totalBytes))),
+            sentBytes,
+            totalBytes,
+            filename: file.name,
+            preparing: false,
+          });
+        }
+      }
+
+      setUploadState({
+        percent: 100,
+        sentBytes: totalBytes,
+        totalBytes,
+        filename: pre.name,
+        preparing: true,
+      });
+      const info = await apiFetch<PlanInfo>(`/plans/${encodeURIComponent(createdId)}/prepare`, {
+        method: 'POST',
+        signal: controller.signal,
+      });
+      setSession({id: createdId, info, plan: null});
+      setFiles({});
+      onSelectPlan(createdId);
+    } catch (e) {
+      if (createdId) {
+        await apiFetch(`/plans/${encodeURIComponent(createdId)}/inputs`, {method: 'DELETE'}).catch(() => undefined);
+      }
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        setError(planError(e, language));
+      }
+    } finally {
+      abortRef.current = null;
+      setUploadState(null);
+    }
+  };
+
+  if (openingPlan) {
+    return (
+      <div className="route-loading" role="status" aria-busy="true">
+        <div className="route-loading-inner">
+          <Spin />
+          <span><TranslatedText text={t.planning.loadingPlan} /></span>
+        </div>
+      </div>
+    );
+  }
+
+  if (session) {
+    return (
+      <PlanningEditor
+        key={session.id}
+        id={session.id}
+        info={session.info}
+        plan={session.plan}
+        onSaved={(nextPlan) => setSession((prev) => (prev ? {...prev, plan: nextPlan} : prev))}
+        onExit={() => {
+          setSession(null);
+          onSelectPlan(undefined);
+        }}
+      />
+    );
+  }
+
+  const roleMeta: Record<PlanInputRole, {title: string; hint: string; accept: string; isTemplate?: boolean}> = {
+    pre: {
+      title: t.planning.rolePre,
+      hint: t.planning.rolePreHint,
+      accept: '.png,.tif,.tiff',
+    },
+    board: {
+      title: t.planning.roleBoard,
+      hint: t.planning.roleBoardHint,
+      accept: '.png,.tif,.tiff',
+    },
+    mis: {
+      title: t.planning.roleMis,
+      hint: t.planning.roleMisHint,
+      accept: '.mis,.bak',
+      isTemplate: true,
+    },
+  };
+
+  const readyToImport = roles.every((role) => Boolean(files[role]?.size)) && uploadState === null;
+
+  return (
+    <div className="planning-page">
+      <AppHeader onHome={onHome} tagline={t.planning.tagline} />
+      <main className="plan-home">
+        <section className="home-intro">
+          <Typography.Title><TranslatedText text={t.planning.heroTitle} /></Typography.Title>
+          <Typography.Paragraph><TranslatedText text={t.planning.heroDesc} /></Typography.Paragraph>
+          <Button onClick={onHome}><TranslatedText text={t.planning.postAnalysis} /> →</Button>
+        </section>
+
+        <div className="home-grid">
+          <Card className="home-import-card plan-import-card" variant="borderless">
+            <div className="home-card-heading">
+              <Typography.Title level={3}><TranslatedText text={t.planning.importCardTitle} /></Typography.Title>
+            </div>
+            <Typography.Text type="secondary"><TranslatedText text={t.planning.importCardDesc} /></Typography.Text>
+
+            <div className="plan-dropzones">
+              {roles.map((role) => {
+                const meta = roleMeta[role];
+                const file = files[role];
+                const isDrag = dragRole === role;
+                return (
+                  <div
+                    key={role}
+                    className={`plan-dropzone${file ? ' is-filled' : ''}${isDrag ? ' is-dragging' : ''}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (uploadState === null) setDragRole(role);
+                    }}
+                    onDragLeave={() => setDragRole((curr) => (curr === role ? null : curr))}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragRole(null);
+                      handleFilePick(role, e.dataTransfer.files?.[0]);
+                    }}
+                  >
+                    <input
+                      ref={(el) => {
+                        inputRefs.current[role] = el;
+                      }}
+                      type="file"
+                      hidden
+                      disabled={uploadState !== null}
+                      accept={meta.accept}
+                      onChange={(e) => {
+                        handleFilePick(role, e.target.files?.[0]);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                    <div className="plan-dropzone-head">
+                      <span className="plan-dropzone-title">
+                        {meta.isTemplate ? <FileTextOutlined /> : <PictureOutlined />}
+                        <span><TranslatedText text={meta.title} /></span>
+                      </span>
+                      <Button
+                        size="small"
+                        icon={<UploadOutlined />}
+                        disabled={uploadState !== null}
+                        onClick={() => inputRefs.current[role]?.click()}
+                      >
+                        <TranslatedText text={t.common.selectFile} />
+                      </Button>
+                    </div>
+                    {file ? (
+                      <div className="plan-dropzone-file">
+                        <span className="plan-dropzone-filename" title={file.name}>{file.name}</span>
+                        <span className="plan-dropzone-meta">{formatPlanBytes(file.size)}</span>
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<CloseOutlined />}
+                          disabled={uploadState !== null}
+                          aria-label={t.common.remove}
+                          onClick={() => clearFile(role)}
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="plan-dropzone-empty"
+                        disabled={uploadState !== null}
+                        onClick={() => inputRefs.current[role]?.click()}
+                      >
+                        <span><TranslatedText text={meta.hint} /></span>
+                        <small><TranslatedText text={t.planning.dropOrClick} /></small>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <Typography.Paragraph type="secondary" className="plan-template-note">
+              <TranslatedText text={t.planning.templateHint} />
+            </Typography.Paragraph>
+
+            {uploadState && (
+              <div className="upload-progress-block" role="status">
+                <div className="upload-progress-heading">
+                  <span>
+                    <TranslatedText
+                      text={
+                        uploadState.preparing
+                          ? t.planning.btnBuildingTiles
+                          : t.planning.uploadingFile(uploadState.filename)
+                      }
+                    />
+                  </span>
+                  <span className="upload-progress-percent">{uploadState.percent}%</span>
+                </div>
+                <Progress
+                  percent={uploadState.percent}
+                  showInfo={false}
+                  status={uploadState.preparing ? 'active' : 'normal'}
+                  strokeColor="#2d6a5b"
+                />
+                <Typography.Text type="secondary">
+                  {formatPlanBytes(uploadState.sentBytes)} / {formatPlanBytes(uploadState.totalBytes)}
+                </Typography.Text>
+              </div>
+            )}
+
+            <div className="home-actions plan-import-actions">
+              <Button
+                type="primary"
+                loading={uploadState !== null}
+                disabled={!readyToImport}
+                onClick={startUpload}
+              >
+                <TranslatedText
+                  text={uploadState?.preparing ? t.planning.btnBuildingTiles : t.planning.btnImportAndPlan}
+                />
+              </Button>
+              {uploadState && !uploadState.preparing && (
+                <Button danger onClick={cancelUpload}>
+                  <TranslatedText text={t.common.cancel} />
+                </Button>
+              )}
+            </div>
+
+            {error && (
+              <Alert
+                type="error"
+                showIcon
+                closable
+                onClose={() => setError('')}
+                message={<TranslatedText text={t.common.operationFailed} />}
+                description={error}
+              />
+            )}
+          </Card>
+
+          <section className="home-lens-card plan-history-card" aria-label={t.planning.historyCardTitle}>
+            <div className="home-lens-heading history-project-heading">
+              <div>
+                <h3><TranslatedText text={t.planning.historyCardTitle} /></h3>
+              </div>
+              <span className="home-lens-count">
+                <TranslatedText text={t.planning.historyCount(history.length)} />
+              </span>
+            </div>
+
+            {history.length > 4 && (
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder={t.planning.historySearchPlaceholder}
+                value={historyQuery}
+                onChange={(e) => setHistoryQuery(e.target.value)}
+                className="plan-history-search"
+              />
+            )}
+
+            {history.length === 0 ? (
+              <div className="home-empty" role="status">
+                <div className="home-empty-icon" aria-hidden="true">
+                  <Compass size={20} />
+                </div>
+                <strong><TranslatedText text={t.planning.historyEmptyTitle} /></strong>
+                <p><TranslatedText text={t.planning.historyEmptyDesc} /></p>
+              </div>
+            ) : filteredHistory.length === 0 ? (
+              <div className="plan-history-empty-filter">
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.planning.historySearchPlaceholder} />
+              </div>
+            ) : (
+              <div className="plan-history-list">
+                {filteredHistory.map((item) => (
+                  <div key={item.id} className="plan-history-item">
+                    <div className="plan-history-item-main">
+                      <span className="plan-history-icon" aria-hidden="true">
+                        <FolderOpenOutlined />
+                      </span>
+                      <div className="plan-history-copy">
+                        <strong title={item.name}>{item.name}</strong>
+                        <div className="plan-history-meta">
+                          <Tag className="plan-id-tag">{item.id.slice(0, 8)}</Tag>
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      type="primary"
+                      size="small"
+                      disabled={uploadState !== null}
+                      onClick={() => openPlan(item.id)}
+                    >
+                      <TranslatedText text={t.planning.openPlan} />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}

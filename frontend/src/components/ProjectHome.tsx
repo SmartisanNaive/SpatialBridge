@@ -663,6 +663,15 @@ export function ProjectHome({
         <section className="home-intro">
           <Typography.Title><TranslatedText text={t.home.heroTitle} /></Typography.Title>
           <Typography.Paragraph><TranslatedText text={t.home.heroDesc} /></Typography.Paragraph>
+          <div className="home-intro-actions">
+            <Button
+              className="home-planning-entry"
+              disabled={busy || uploading}
+              onClick={() => {window.location.hash = '#/planning';}}
+            >
+              <TranslatedText text={t.planning.entryButton} /> →
+            </Button>
+          </div>
           {currentProject && <div className="home-current"><div><span><TranslatedText text={t.home.currentProjectPrefix} /><TranslatedText text={projectStatusLabel(currentProject.status, language)} /></span><strong><TranslatedText text={projectName(currentProject, language)} /></strong></div><Button size="small" disabled={busy || uploading} onClick={() => onOpen(currentProject)}><TranslatedText text={t.home.enterCurrentProject} /></Button></div>}
         </section>
         <div className="home-grid">

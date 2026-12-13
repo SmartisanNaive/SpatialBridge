@@ -1,0 +1,214 @@
+"""Separate storage and API for planning without any post-acquisition inputs."""
+import asyncio
+import hashlib
+import json
+import shutil
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Annotated, Literal
+from xml.etree.ElementTree import ParseError
+
+import cv2
+from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from PIL import Image
+from pydantic import BaseModel, Field, FiniteFloat
+
+from .ome_tiff import convert_tiff_to_png, is_tiff_path
+from .planning import Template, automatic_pairs, coordinates_csv, inside
+from .registration import RegistrationError
+from .tiles import build_tile_pyramid
+
+Point = tuple[FiniteFloat, FiniteFloat]
+Role = Literal['pre', 'board', 'mis']
+CHUNK = 16 * 1024 * 1024
+
+
+class Inputs(BaseModel):
+    pre: str
+    board: str
+    mis: str
+
+
+class Plan(BaseModel):
+    pairs: list[tuple[Point, Point]] = Field(max_length=512)
+    targets: list[Point] = Field(max_length=10000)
+    side: FiniteFloat | None = Field(None, gt=0, le=100000)
+    diameter: FiniteFloat | None = Field(None, gt=0, le=100000)
+    confirmed: bool = False
+    append: bool = False
+    prefix: str = Field(default='SB', pattern=r'^[A-Za-z0-9_-]{1,32}$')
+    raster: tuple[Annotated[int, Field(gt=0, le=100000)], Annotated[int, Field(gt=0, le=100000)]] | None = None
+
+
+def write_json(path: Path, value: dict) -> None:
+    temp = path.with_suffix(f'.{uuid.uuid4().hex}.tmp')
+    temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
+    temp.replace(path)
+
+
+def source(folder: Path, role: str, names: dict) -> Path:
+    return folder / ('mis.mis' if role == 'mis' else role + Path(names[role]).suffix.lower())
+
+
+def prepare(folder: Path, names: dict) -> dict:
+    try:
+        template = Template(folder / 'mis.mis')
+    except (ParseError, LookupError, ValueError, OSError, ArithmeticError) as exc:
+        raise HTTPException(400, 'template') from exc
+    info = dict(names=names, **template.describe())
+    for role in ('board', 'pre'):
+        path = source(folder, role, names)
+        try:
+            with Image.open(path) as image:
+                if image.format not in ('PNG', 'TIFF'):
+                    raise ValueError('image')
+                info[role] = list(image.size)
+                image.verify()
+            if role == 'board' and not inside(template.teach, info[role]).all():
+                raise HTTPException(400, 'bounds')
+            if role == 'pre':
+                if is_tiff_path(path):
+                    converted = folder / 'converted.png'
+                    convert_tiff_to_png(path, converted)
+                    path = converted
+                with Image.open(path) as image:
+                    if image.mode != 'L':
+                        path = folder / 'microscopy.png'
+                        with image.convert('L') as gray:
+                            gray.save(path, compress_level=1)
+                if path.name == 'converted.png':
+                    path = path.replace(folder / 'microscopy.png')
+            manifest = build_tile_pyramid(path, folder / role)
+            info[role] = [manifest['width'], manifest['height']]
+            info['tileSize'] = manifest['tile_size']
+        except (OSError, ValueError, RuntimeError, Image.DecompressionBombError) as exc:
+            raise HTTPException(400, 'image') from exc
+    write_json(folder / 'ready.json', info)
+    return info
+
+
+def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
+    router = APIRouter(prefix='/api/plans')
+    base = data_dir / 'plans'
+    processing: set[str] = set()
+
+    def directory(key: uuid.UUID, ready: bool = True) -> Path:
+        folder = base / key.hex
+        if not (folder / ('ready.json' if ready else 'inputs.json')).is_file():
+            raise HTTPException(404, 'missing')
+        return folder
+
+    def read(folder: Path, name: str) -> dict:
+        return json.loads((folder / name).read_text(encoding='utf-8'))
+
+    @router.get('')
+    def history() -> list:
+        files = sorted(base.glob('*/ready.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+        return [{'id': p.parent.name, 'name': read(p.parent, p.name)['names']['pre']} for p in files]
+
+    @router.post('')
+    def create(inputs: Inputs) -> dict:
+        names = inputs.model_dump()
+        for role, name in names.items():
+            extensions = {'.mis', '.bak'} if role == 'mis' else {'.png', '.tif', '.tiff'}
+            if len(name) > 255 or '/' in name or '\\' in name or Path(name).suffix.lower() not in extensions:
+                raise HTTPException(400, 'files')
+        folder = base / uuid.uuid4().hex
+        folder.mkdir(parents=True)
+        write_json(folder / 'inputs.json', names)
+        return {'id': folder.name}
+
+    @router.put('/{key}/inputs/{role}')
+    async def upload(key: uuid.UUID, role: Role, offset: int, request: Request) -> dict:
+        folder = directory(key, False)
+        limit = 8 * 1024 * 1024 if role == 'mis' else CHUNK
+        data = bytearray()
+        async for part in request.stream():
+            if len(data) + len(part) > limit:
+                raise HTTPException(413, 'size')
+            data.extend(part)
+        if not data or hashlib.sha256(data).hexdigest() != request.headers.get('x-chunk-sha256'):
+            raise HTTPException(400, 'chunk')
+        path = source(folder, role, read(folder, 'inputs.json'))
+        if (key.hex in processing or (folder / 'ready.json').exists() or
+                offset != (path.stat().st_size if path.exists() else 0) or (role == 'mis' and offset)):
+            raise HTTPException(409, 'chunk')
+        with path.open('ab') as stream:
+            stream.write(data)
+        return {'offset': offset + len(data)}
+
+    @router.delete('/{key}/inputs')
+    async def discard_incomplete(key: uuid.UUID) -> dict:
+        folder = directory(key, False)
+        if key.hex in processing or (folder / 'ready.json').exists():
+            raise HTTPException(409, 'busy')
+        shutil.rmtree(folder)
+        return {}
+
+    @router.post('/{key}/prepare')
+    async def finish(key: uuid.UUID) -> dict:
+        folder = directory(key, False)
+        if key.hex in processing or (folder / 'ready.json').exists():
+            raise HTTPException(409, 'busy')
+        names = read(folder, 'inputs.json')
+        processing.add(key.hex)
+        try:
+            return await asyncio.get_running_loop().run_in_executor(pool, prepare, folder, names)
+        finally:
+            processing.discard(key.hex)
+
+    @router.get('/{key}')
+    def open_plan(key: uuid.UUID) -> dict:
+        folder = directory(key)
+        plan = read(folder, 'plan.json') if (folder / 'plan.json').exists() else None
+        return {'info': read(folder, 'ready.json'), 'plan': plan}
+
+    @router.put('/{key}')
+    def save(key: uuid.UUID, plan: Plan) -> dict:
+        write_json(directory(key) / 'plan.json', plan.model_dump())
+        return {}
+
+    @router.get('/{key}/tiles/{role}/{level}/{x}/{y}.png')
+    def tile(key: uuid.UUID, role: Literal['pre', 'board'], level: int, x: int, y: int):
+        path = directory(key) / role / str(level) / str(x) / f'{y}.png'
+        if not path.is_file():
+            raise HTTPException(404, 'missing')
+        return FileResponse(path, media_type='image/png')
+
+    @router.post('/{key}/markers')
+    async def markers(key: uuid.UUID, window: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat]
+                      | None = Body(None)) -> list:
+        folder = directory(key)
+        names = read(folder, 'inputs.json')
+        pre = folder / 'microscopy.png'
+        try:
+            return await asyncio.get_running_loop().run_in_executor(
+                pool, automatic_pairs, pre if pre.exists() else folder / 'pre.png',
+                source(folder, 'board', names), window)
+        except (ValueError, RegistrationError, cv2.error, OSError) as exc:
+            raise HTTPException(400, 'markers') from exc
+
+    @router.post('/{key}/project/{kind}')
+    def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'mis'], plan: Plan):
+        folder = directory(key)
+        info = read(folder, 'ready.json')
+        template = Template(folder / 'mis.mis')
+        try:
+            result = template.project(plan.pairs, plan.targets, info['pre'], info['board'],
+                                      plan.side, plan.diameter, plan.raster)
+            if kind == 'preview':
+                return result
+            if not plan.confirmed or not plan.targets or not all(result['valid']):
+                raise ValueError('confirm')
+            if kind == 'csv':
+                return Response(coordinates_csv(plan.targets, result, plan.prefix), media_type='text/csv')
+            if not plan.raster:
+                raise ValueError('regions')
+            draft = template.draft(result, plan.raster, plan.append, plan.prefix)
+            return Response(draft, media_type='application/xml')
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    return router

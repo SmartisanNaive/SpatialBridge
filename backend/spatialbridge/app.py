@@ -41,6 +41,7 @@ from .ome_tiff import (
     validate_tiff,
 )
 from .registration import build_project, file_hash, find_inputs, make_browser_preview, make_quick_preview_thumbnail
+from .planning_api import planning_router
 from .storage import Store
 from .sbd import materialize_sbd_package, validate_sbd_extract
 from .spectra import SBDReader, SpectraUnavailable
@@ -145,6 +146,7 @@ def create_app(
         store.close()
 
     app = FastAPI(title="SpatialBridge", version="0.1.5", lifespan=lifespan)
+    app.include_router(planning_router(data_dir, processing_pool))
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(localhost|127\.0\.0\.1):\d+$", allow_methods=["*"], allow_headers=["*"])
 
     def schedule(coroutine: Any) -> None:
