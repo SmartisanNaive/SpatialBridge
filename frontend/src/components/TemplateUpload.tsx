@@ -11,7 +11,7 @@ export function TemplateUpload({busy, onFile}: {busy: boolean; onFile: (file: Fi
       <h3>{text.pendingTemplate}</h3>
       <span>{text.templateHint}</span>
       <small>{text.templateLocked}</small>
-      <input type="file" ref={input} hidden accept=".mis,.bak" disabled={busy}
+      <input type="file" ref={input} hidden accept=".mis" disabled={busy}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';

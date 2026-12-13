@@ -258,7 +258,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     mis: {
       title: t.planning.roleMis,
       hint: t.planning.roleMisHint,
-      accept: '.mis,.bak',
+      accept: '.mis',
       isTemplate: true,
     },
   };

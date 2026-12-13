@@ -175,7 +175,7 @@ export function computeAffineResiduals(pairs: PlanPair[]): AffineResidualResult 
 }
 
 const messages: Record<string, [string, string]> = {
-  files: ['请选择有效的 PNG / TIFF 图像和 .mis / .bak 模板。', 'Select valid PNG / TIFF images and a .mis / .bak template.'],
+  files: ['请选择有效的 PNG / TIFF 图像和 .mis 标定模板。', 'Select valid PNG / TIFF images and a .mis calibration template.'],
   image: ['图像解码失败，请检查图像格式。', 'Image decoding failed. Check the image format.'],
   template: ['模板需要 ImageFile 和至少三个有效、非共线的 TeachPoint。', 'Template needs ImageFile and at least three valid non-collinear TeachPoints.'],
   size: ['模板文件上限为 8 MiB。', 'Template size limit is 8 MiB.'],
