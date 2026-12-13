@@ -526,10 +526,6 @@ export interface Translations {
     methodLabel: string;
     methodMissing: string;
     areaPrefixLabel: string;
-    fromScratch: string;
-    fromTemplate: string;
-    blankDesc: string;
-    blankHint: string;
     pendingTemplate: string;
     attachTemplate: string;
     attachedNotice: string;

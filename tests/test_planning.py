@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import json
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -107,18 +108,28 @@ def test_marker_hints_reject_repeated_and_distant_clicks():
             select_hinted_markers(markers, np.asarray(hints))
 
 
-def test_from_scratch_attach_and_reproduce_script(tmp_path):
-    image = io.BytesIO()
-    Image.new('L', (100, 100)).save(image, 'PNG')
-    data = image.getvalue()
-    headers = {'X-Chunk-SHA256': hashlib.sha256(data).hexdigest()}
-    with TestClient(create_app(tmp_path / 'data')) as client:
+def test_new_plan_requires_calibration_template(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
         names = dict(pre='pre.png', board='board.png')
-        key = client.post('/api/plans', json=names).json()['id']
+        assert client.post('/api/plans', json=names).status_code == 422
+        assert client.post('/api/plans', json={**names, 'mis': None}).status_code == 422
+        assert client.post('/api/plans', json={**names, 'mis': ''}).status_code == 400
+        key = client.post('/api/plans', json={**names, 'mis': 'plate.bak'}).json()['id']
+        assert client.post(f'/api/plans/{key}/prepare').json()['detail'] == 'template'
+        assert client.get('/api/plans').json() == []
+
+
+def test_legacy_plan_attach_and_reproduce_script(tmp_path):
+    key = '1' * 32
+    folder = tmp_path / 'data' / 'plans' / key
+    folder.mkdir(parents=True)
+    info = dict(names=dict(pre='pre.png', board='board.png', mis=None), pre=[100, 100],
+                board=[100, 100], image='', teach=[], areaCount=0, outlines=[], raster=None, method=None)
+    (folder / 'ready.json').write_text(json.dumps(info), encoding='utf-8')
+    with TestClient(create_app(tmp_path / 'data')) as client:
         base = f'/api/plans/{key}'
-        for role in names:
-            assert client.put(f'{base}/inputs/{role}?offset=0', content=data, headers=headers).is_success
-        assert client.post(base + '/prepare').json()['names']['mis'] is None
+        assert client.get('/api/plans').json()[0]['template'] is None
+        assert client.get(base).json()['info'] == info
         plan = dict(pairs=[], targets=[dict(id=7, position=[20, 20]), dict(id=8, position=[0, 0], enabled=False)])
         assert client.put(base, json=plan).is_success
         restored = client.get(base).json()['plan']['targets']

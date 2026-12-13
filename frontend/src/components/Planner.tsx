@@ -1,5 +1,5 @@
 import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Button, Card, Empty, Input, Progress, Segmented, Spin, Tag, Typography} from 'antd';
+import {Alert, Button, Card, Empty, Input, Progress, Spin, Tag, Typography} from 'antd';
 import {
   CloseOutlined,
   FileTextOutlined,
@@ -44,8 +44,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [openingPlan, setOpeningPlan] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
-  const [fromTemplate, setFromTemplate] = useState(false);
-  const roles: PlanInputRole[] = fromTemplate ? ['pre', 'board', 'mis'] : ['pre', 'board'];
+  const roles: PlanInputRole[] = ['pre', 'board', 'mis'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
   const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
   const [uploadState, setUploadState] = useState<{
@@ -143,10 +142,9 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   };
 
   const startUpload = async () => {
-    const {pre, board} = files;
-    const mis = fromTemplate ? files.mis : undefined;
-    if (!pre || !board || (fromTemplate && !mis) || uploadState !== null) return;
-    const totalBytes = pre.size + board.size + (mis?.size ?? 0);
+    const {pre, board, mis} = files;
+    if (!pre || !board || !mis || uploadState !== null) return;
+    const totalBytes = pre.size + board.size + mis.size;
     const controller = new AbortController();
     abortRef.current = controller;
     setError('');
@@ -161,7 +159,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
       const response = await apiFetch<{id: string}>('/plans', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis?.name}),
+        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis.name}),
         signal: controller.signal,
       });
       createdId = response.id;
@@ -281,10 +279,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
             <div className="home-card-heading">
               <Typography.Title level={3}><TranslatedText text={t.planning.importCardTitle} /></Typography.Title>
             </div>
-            <Segmented block value={fromTemplate ? 'template' : 'blank'} disabled={!!uploadState}
-              options={[{label: t.planning.fromScratch, value: 'blank'}, {label: t.planning.fromTemplate, value: 'template'}]}
-              onChange={(value) => {setFromTemplate(value === 'template'); setError('');}} />
-            <Typography.Text type="secondary"><TranslatedText text={fromTemplate ? t.planning.importCardDesc : t.planning.blankDesc} /></Typography.Text>
+            <Typography.Text type="secondary"><TranslatedText text={t.planning.importCardDesc} /></Typography.Text>
 
             <div className="plan-dropzones">
               {roles.map((role) => {
@@ -363,7 +358,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
             </div>
 
             <Typography.Paragraph type="secondary" className="plan-template-note">
-              <TranslatedText text={fromTemplate ? t.planning.templateHint : t.planning.blankHint} />
+              <TranslatedText text={t.planning.templateHint} />
             </Typography.Paragraph>
 
             {uploadState && (
