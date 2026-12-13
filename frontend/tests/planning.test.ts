@@ -85,6 +85,7 @@ test('findNearestPointIndex, filename mismatch, prefix sanitization, and export 
 
   assert.equal(isBoardFilenameMismatch('C:\\Data\\Plate_01.tif', 'plate_01.tif'), false);
   assert.equal(isBoardFilenameMismatch('C:\\Data\\Plate_01.tif', 'other.png'), true);
+  assert.equal(buildPlanExportFilename('test.bak', 'abcdef123', 'py'), 'test-abcdef12-generate.py');
   assert.equal(sanitizeAreaPrefix('SB 01/test*!'), 'SB01test');
   assert.equal(buildPlanExportFilename('sample.mis', '1234567890abcdef', 'csv'), 'sample-12345678-targets.csv');
   assert.equal(buildPlanExportFilename('sample.bak', '1234567890abcdef', 'mis'), 'sample-12345678-draft.mis');

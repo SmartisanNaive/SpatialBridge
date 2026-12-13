@@ -27,12 +27,23 @@
 
 Choose **Acquisition script generator** or **Registration & analysis** on the home screen. Generate a flexImaging `.mis` draft and a coordinate CSV before acquisition, without an SBD or post-acquisition image.
 
-## Pre-acquisition planning (experimental)
+## Acquisition script generator (experimental)
 
-1. Import the micrograph, the working plate image and its `.mis` or `.bak` template. Check the orientation, origin and scale against `ImageFile`. At least three non-collinear `TeachPoint` entries are required. Microscopy TIFFs use the default channel.
+1. Choose **From scratch** to import the micrograph and working plate image. Pick targets, save, and preview matched positions in pixels. Attach the calibrated `.mis` or `.bak` once under **Match images** or **Generate files** before exporting. Alternatively use **With template** at import. Check the orientation, origin and scale against `ImageFile`. At least three non-collinear `TeachPoint` entries are required. Microscopy TIFFs use the default channel.
 2. For multiple plate markers, click the two corresponding square centers and verify orientation. Match fiducials automatically or pair at least three distributed, non-collinear landmarks. Click targets or paste one `x,y` pair per line in native microscopy pixels, measured from the upper left. Name or group targets and toggle acquisition individually or by group. Only enabled targets are exported, with stable IDs. Undo edits with Ctrl/Cmd + Z and redo with Shift added. Enter the beam diameter to review estimated overlaps. Save the plan to resume later.
 3. Verify the coordinate frame and stage units (assumed µm). Each target produces a polygon centered on the projected position, with nominal width and height equal to the X and Y raster steps. Enter missing steps or override the dimensions with a custom square side. Existing areas are replaced by default. Append to keep them.
 4. Review the draft in flexImaging. Preserve relative image and method paths. The CSV contains continuous coordinates, while polygon vertices use integer plate pixels. Rounding, overlap and raster placement affect coverage. Instrument behavior, including `Enabled`, has not been verified. One area does not guarantee one acquisition point.
+
+### Optional Python replay
+
+Expand the Python option under **Generate files**. The script includes paired landmarks, image dimensions, enabled targets and settings. Use it only with the same calibration and microscopy coordinate frame. It verifies the original template by SHA-256 and requires a new output path.
+
+```bash
+uv run generate.py template.mis output.mis
+uv run generate.py template.mis batch.mis --csv targets.csv
+```
+
+Substitute your own filenames. The script requires Python 3.11+ and NumPy 2+ (managed by uv). It accepts an exported coordinate CSV or a CSV with an `x,y` header in native microscopy pixels. It generates a draft without controlling the instrument.
 
 ## Post-acquisition analysis
 

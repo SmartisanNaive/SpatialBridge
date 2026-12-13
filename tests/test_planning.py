@@ -1,6 +1,8 @@
 import csv
 import hashlib
 import io
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -103,3 +105,74 @@ def test_marker_hints_reject_repeated_and_distant_clicks():
     for hints in ([[5, 5], [6, 6]], [[5, 5], [45, 50]]):
         with pytest.raises(ValueError, match='markers'):
             select_hinted_markers(markers, np.asarray(hints))
+
+
+def test_from_scratch_attach_and_reproduce_script(tmp_path):
+    image = io.BytesIO()
+    Image.new('L', (100, 100)).save(image, 'PNG')
+    data = image.getvalue()
+    headers = {'X-Chunk-SHA256': hashlib.sha256(data).hexdigest()}
+    with TestClient(create_app(tmp_path / 'data')) as client:
+        names = dict(pre='pre.png', board='board.png')
+        key = client.post('/api/plans', json=names).json()['id']
+        base = f'/api/plans/{key}'
+        for role in names:
+            assert client.put(f'{base}/inputs/{role}?offset=0', content=data, headers=headers).is_success
+        assert client.post(base + '/prepare').json()['names']['mis'] is None
+        plan = dict(pairs=[], targets=[dict(id=7, position=[20, 20]), dict(id=8, position=[0, 0], enabled=False)])
+        assert client.put(base, json=plan).is_success
+        restored = client.get(base).json()['plan']['targets']
+        assert [row['id'] for row in restored] == [7, 8]
+        assert [row['enabled'] for row in restored] == [True, False]
+        plan.update(pairs=PAIRS, confirmed=True, raster=[20, 12])
+        preview = client.post(base + '/project/preview', json=plan).json()
+        assert preview['board'][0] == pytest.approx([30, 40])
+        assert preview['stage'] == [] and not preview['regionsValid']
+        for kind in ('py', 'mis', 'csv'):
+            assert client.post(base + '/project/' + kind, json=plan).json()['detail'] == 'unattached'
+
+        def attach(blob):
+            return client.put(base + '/template?name=calibration.bak', content=blob,
+                              headers={'X-Chunk-SHA256': hashlib.sha256(blob).hexdigest()})
+
+        assert attach(b'<invalid/>').status_code == 400
+        assert attach(TEMPLATE.replace(b'50,0;', b'200,0;')).json()['detail'] == 'bounds'
+        assert client.get(base).json()['info']['names']['mis'] is None
+        assert attach(TEMPLATE).is_success
+        assert attach(TEMPLATE).status_code == 409
+        assert client.get(base).json()['info']['names']['mis'] == 'calibration.bak'
+        assert client.get('/api/plans').json()[0]['template'] == 'calibration.bak'
+        assert client.post(base + '/project/py', json={**plan, 'confirmed': False}).status_code == 400
+        script = client.post(base + '/project/py', json=plan)
+        assert script.is_success
+        expected = client.post(base + '/project/mis', json=plan).content
+        csv_data = client.post(base + '/project/csv', json=plan).content
+
+    path = tmp_path / 'generate.py'
+    path.write_bytes(script.content)
+    template = tmp_path / 'original.bak'
+    template.write_bytes(TEMPLATE)
+    output = tmp_path / 'out.mis'
+    targets = tmp_path / 'targets.csv'
+
+    def run(*extra):
+        return subprocess.run([sys.executable, '-I', path, template, output, *extra],
+                              cwd=tmp_path, capture_output=True, timeout=30)
+
+    assert run().returncode == 0
+    assert output.read_bytes() == expected
+    assert run().returncode != 0  # no overwrite
+    output.unlink()
+    targets.write_bytes(csv_data)
+    assert run('--csv', targets).returncode == 0
+    assert output.read_bytes() == expected
+    output.unlink()
+    targets.write_text('x,y\n25,25\n35,35\n', encoding='utf-8')
+    assert run('--csv', targets).returncode == 0
+    assert len(ET.parse(output).findall('Area')) == 2
+    output.unlink()
+    targets.write_text('x,y\n200,25\n', encoding='utf-8')
+    assert run('--csv', targets).returncode != 0
+    template.write_bytes(TEMPLATE.replace(b'default.m', b'other.m'))
+    assert run().returncode != 0
+    assert not output.exists()

@@ -75,7 +75,7 @@
 }
 
 /* Match the history gallery to the adjacent upload card. */
-.project-home .home-lens-card {
+:is(.project-home, .plan-home) .home-lens-card {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -91,7 +91,7 @@
 }
 
 .home-import-card .home-card-heading h3,
-.project-home .home-lens-heading h3 {
+:is(.project-home, .plan-home) .home-lens-heading h3 {
   margin: 0 !important;
   color: #1e2d29 !important;
   font-family: var(--app-font);
@@ -101,7 +101,7 @@
   letter-spacing: -.015em;
 }
 
-.project-home .home-lens-heading {
+:is(.project-home, .plan-home) .home-lens-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -153,12 +153,12 @@
 
 @media (max-width: 680px) {
   .home-import-card .ant-card-body,
-  .project-home .home-lens-card {
+  :is(.project-home, .plan-home) .home-lens-card {
     padding: 20px;
   }
 }
 
-.project-home .home-lens-count {
+:is(.project-home, .plan-home) .home-lens-count {
   color: var(--green);
   background: var(--green-soft);
   border: 1px solid #d4e8de;

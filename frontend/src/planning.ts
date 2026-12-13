@@ -68,9 +68,9 @@ export function sanitizeAreaPrefix(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
 }
 
-export function buildPlanExportFilename(misName: string, id: string, kind: 'mis' | 'csv'): string {
+export function buildPlanExportFilename(misName: string, id: string, kind: 'mis' | 'csv' | 'py'): string {
   const stem = misName.replace(/\.[^.]+$/, '') || 'plan';
-  return `${stem}-${id.slice(0, 8)}-${kind === 'mis' ? 'draft' : 'targets'}.${kind}`;
+  return `${stem}-${id.slice(0, 8)}-${kind === 'mis' ? 'draft' : kind === 'py' ? 'generate' : 'targets'}.${kind}`;
 }
 
 export function findNearestPointIndex(points: PlanPoint[], cursor: PlanPoint, maxDistance: number, include?: (i: number) => boolean): number {
@@ -181,8 +181,10 @@ const messages: Record<string, [string, string]> = {
   size: ['模板文件上限为 8 MiB。', 'Template size limit is 8 MiB.'],
   chunk: ['上传中断或校验失败，请重新导入。', 'Upload interrupted or checksum failed. Import again.'],
   bounds: ['标定点或选点超出图像范围，请核对工作板图。', 'Landmarks or targets are outside image bounds. Check the working plate image.'],
-  missing: ['找不到该规划，请重新导入。', 'Plan not found. Import again.'],
-  busy: ['当前规划正在处理中，请稍候再试。', 'This plan is currently processing. Please try again shortly.'],
+  missing: ['找不到该任务，请重新导入。', 'Plan not found. Import again.'],
+  unattached: ['请先补入同一块板的标定模板。', 'Attach the calibration template for this plate first.'],
+  attached: ['已关联模板。请保存编辑并重新打开任务。', 'A template is already attached. Save and reopen the task.'],
+  busy: ['当前任务正在处理中，请稍候再试。', 'This plan is currently processing. Please try again shortly.'],
   ambiguous: ['板图包含多个标记，请在板图上指定两个对应标记。', 'Multiple markers detected. Choose two matching plate markers.'],
   markers: ['自动匹配失败。请调整板图范围或手动配对。', 'Automatic matching failed. Adjust the plate view or pair landmarks manually.'],
   degenerate: ['请在两幅图中选择至少三组不共线的对应点。', 'Choose at least three non-collinear landmark pairs.'],

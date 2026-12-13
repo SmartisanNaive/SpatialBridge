@@ -23,6 +23,7 @@ subprocess.run(
         "--workpath", str(ROOT / "build" / "pyinstaller"),
         "--specpath", str(ROOT / "build"),
         "--paths", str(ROOT / "backend"),
+        "--add-data", f"{ROOT / 'backend/spatialbridge/mis_sequence.py'}:spatialbridge",
         "--collect-all", "imagecodecs",
         "--collect-all", "tifffile",
         "--collect-all", "h5py",

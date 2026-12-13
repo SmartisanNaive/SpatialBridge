@@ -1,5 +1,5 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Button, Card, Empty, Input, Progress, Spin, Tag, Typography} from 'antd';
+import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
+import {Alert, Button, Card, Empty, Input, Progress, Segmented, Spin, Tag, Typography} from 'antd';
 import {
   CloseOutlined,
   FileTextOutlined,
@@ -20,17 +20,17 @@ import {
 } from '../planning';
 import type {PlanInfo, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
-import PlanningEditor from './PlanningEditor';
 import './ProjectHome.css';
 import './planning.css';
+
+const PlanningEditor = lazy(() => import('./PlanningEditor'));
 
 type Session = {id: string; info: PlanInfo; plan?: TargetPlan | null};
 type HistoryItem = {
   id: string; name: string; count: number; pairs: number; modified: number;
-  template: string; raster: [number, number] | null;
+  template: string | null; raster: [number, number] | null;
 };
 
-const roles: readonly PlanInputRole[] = ['pre', 'board', 'mis'];
 
 interface PlannerProps {
   planId?: string;
@@ -44,6 +44,8 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [openingPlan, setOpeningPlan] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [fromTemplate, setFromTemplate] = useState(false);
+  const roles: PlanInputRole[] = fromTemplate ? ['pre', 'board', 'mis'] : ['pre', 'board'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
   const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
   const [uploadState, setUploadState] = useState<{
@@ -141,9 +143,10 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   };
 
   const startUpload = async () => {
-    const {pre, board, mis} = files;
-    if (!pre || !board || !mis || uploadState !== null) return;
-    const totalBytes = pre.size + board.size + mis.size;
+    const {pre, board} = files;
+    const mis = fromTemplate ? files.mis : undefined;
+    if (!pre || !board || (fromTemplate && !mis) || uploadState !== null) return;
+    const totalBytes = pre.size + board.size + (mis?.size ?? 0);
     const controller = new AbortController();
     abortRef.current = controller;
     setError('');
@@ -158,7 +161,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
       const response = await apiFetch<{id: string}>('/plans', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis.name}),
+        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis?.name}),
         signal: controller.signal,
       });
       createdId = response.id;
@@ -195,11 +198,10 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
         filename: pre.name,
         preparing: true,
       });
-      const info = await apiFetch<PlanInfo>(`/plans/${encodeURIComponent(createdId)}/prepare`, {
+      await apiFetch<PlanInfo>(`/plans/${encodeURIComponent(createdId)}/prepare`, {
         method: 'POST',
         signal: controller.signal,
       });
-      setSession({id: createdId, info, plan: null});
       setFiles({});
       onSelectPlan(createdId);
     } catch (e) {
@@ -228,17 +230,19 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
 
   if (session) {
     return (
-      <PlanningEditor
-        key={session.id}
-        id={session.id}
-        info={session.info}
-        plan={session.plan}
-        onSaved={(nextPlan) => setSession((prev) => (prev ? {...prev, plan: nextPlan} : prev))}
-        onExit={() => {
-          setSession(null);
-          onSelectPlan(undefined);
-        }}
-      />
+      <Suspense fallback={<div className="route-loading"><Spin /></div>}>
+        <PlanningEditor
+          onTemplate={(info) => setSession((prev) => prev ? {...prev, info} : prev)}
+          key={session.id}
+          id={session.id}
+          info={session.info}
+          plan={session.plan}
+          onSaved={(nextPlan) => setSession((prev) => (prev ? {...prev, plan: nextPlan} : prev))}
+          onExit={() => {
+            onSelectPlan(undefined);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -277,7 +281,10 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
             <div className="home-card-heading">
               <Typography.Title level={3}><TranslatedText text={t.planning.importCardTitle} /></Typography.Title>
             </div>
-            <Typography.Text type="secondary"><TranslatedText text={t.planning.importCardDesc} /></Typography.Text>
+            <Segmented block value={fromTemplate ? 'template' : 'blank'} disabled={!!uploadState}
+              options={[{label: t.planning.fromScratch, value: 'blank'}, {label: t.planning.fromTemplate, value: 'template'}]}
+              onChange={(value) => {setFromTemplate(value === 'template'); setError('');}} />
+            <Typography.Text type="secondary"><TranslatedText text={fromTemplate ? t.planning.importCardDesc : t.planning.blankDesc} /></Typography.Text>
 
             <div className="plan-dropzones">
               {roles.map((role) => {
@@ -356,7 +363,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
             </div>
 
             <Typography.Paragraph type="secondary" className="plan-template-note">
-              <TranslatedText text={t.planning.templateHint} />
+              <TranslatedText text={fromTemplate ? t.planning.templateHint : t.planning.blankHint} />
             </Typography.Paragraph>
 
             {uploadState && (
@@ -461,12 +468,12 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                           <Tag>{t.planning.enabledCount} {item.count}</Tag>
                           <span>{t.planning.landmarks} {item.pairs}</span>
                         </div>
-                        <small title={item.template}>
+                        <small title={item.template ?? undefined}>
                           {new Date(item.modified * 1000).toLocaleString(language)}
                           {item.raster && ` · ${item.raster.join(' × ')} µm`}
                         </small>
                         <div className="plan-history-meta">
-                          <span>{item.template}</span>
+                          <span>{item.template ?? t.planning.pendingTemplate}</span>
                         </div>
                       </div>
                     </div>

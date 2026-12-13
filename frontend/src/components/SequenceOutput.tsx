@@ -1,0 +1,186 @@
+import {useMemo, useState} from 'react';
+import {Alert, Button, Checkbox, Input, InputNumber} from 'antd';
+import {Download, FileCode2, FileSpreadsheet} from 'lucide-react';
+import {TranslatedText, useI18n} from '../i18n';
+import {isBoardFilenameMismatch, sanitizeAreaPrefix} from '../planning';
+import type {PlanInfo, PlanProjection, TargetPlan} from '../types';
+import {AcquisitionReview} from './AcquisitionReview';
+
+interface Props {
+  info: PlanInfo;
+  draft: TargetPlan;
+  data?: PlanProjection;
+  selected: number;
+  outside: number[];
+  busy: boolean;
+  canExportCsv: boolean;
+  canExportMis: boolean;
+  change: (patch: Partial<TargetPlan>) => void;
+  locateTarget: (index: number) => void;
+  downloadExport: (kind: 'csv' | 'mis' | 'py') => void;
+}
+
+export function SequenceOutput({info, draft, data, selected, outside, busy, canExportCsv, canExportMis,
+  change, locateTarget, downloadExport}: Props) {
+  const {t} = useI18n();
+  const {raster} = draft;
+  const [prefixInput, setPrefixInput] = useState(draft.prefix);
+  const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
+    draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
+  );
+  const mismatch = useMemo(
+    () => isBoardFilenameMismatch(info.image, info.names.board),
+    [info.image, info.names.board],
+  );
+  const updateRasterAxis = (axis: 0 | 1, value: number | null) => {
+    const next: [number | null, number | null] = [...rasterDraft] as [number | null, number | null];
+    next[axis] = value;
+    setRasterDraft(next);
+    const [rx, ry] = next;
+    if (rx !== null && ry !== null && Number.isInteger(rx) && Number.isInteger(ry) && rx > 0 && ry > 0) {
+      change({raster: [rx, ry]});
+    } else {
+      change({raster: null});
+    }
+  };
+
+  const rasterPartial = (rasterDraft[0] !== null) !== (rasterDraft[1] !== null);
+
+  return (
+    <div className="plan-tab-pane">
+      <div className="plan-section-card">
+        <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} />
+        <div className="plan-kv-grid">
+          <span>{t.planning.imageFileLabel}</span>
+          <code title={info.image}>{info.image}</code>
+          <span>{t.planning.methodLabel}</span>
+          <code title={info.method ?? ''}>{info.method || t.planning.methodMissing}</code>
+        </div>
+
+        {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
+
+        <Checkbox
+          checked={draft.confirmed}
+          disabled={busy}
+          onChange={(e) => change({confirmed: e.target.checked})}
+        >
+          <TranslatedText text={t.planning.confirmFrameLabel} />
+        </Checkbox>
+
+        <Button
+          block
+          icon={<FileSpreadsheet size={15} />}
+          disabled={busy || !canExportCsv}
+          onClick={() => downloadExport('csv')}
+        >
+          <TranslatedText text={t.planning.exportCsv} />
+        </Button>
+      </div>
+
+      <div className="plan-section-card">
+        <div className="plan-field-row">
+          <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
+          <Input
+            size="small"
+            maxLength={32}
+            disabled={busy}
+            value={prefixInput}
+            onBlur={() => setPrefixInput(draft.prefix)}
+            onChange={(e) => {
+              const cleaned = sanitizeAreaPrefix(e.target.value);
+              setPrefixInput(cleaned);
+              if (cleaned) change({prefix: cleaned});
+            }}
+          />
+        </div>
+
+        <div className="plan-field-row">
+          <span><TranslatedText text={t.planning.squareSideLabel} /></span>
+          <InputNumber<number>
+            size="small"
+            min={0.01}
+            max={100000}
+            placeholder={t.planning.autoSize}
+            disabled={busy}
+            value={draft.side}
+            onChange={(side) => change({side})}
+          />
+        </div>
+
+        <div className="plan-field-row">
+          <span><TranslatedText text={t.planning.rasterLabel} /></span>
+          <div className="plan-raster-inputs">
+            <InputNumber<number>
+              size="small"
+              aria-label="Raster X"
+              placeholder="X"
+              precision={0}
+              min={1}
+              max={100000}
+              disabled={busy}
+              value={rasterDraft[0]}
+              onChange={(v) => updateRasterAxis(0, v)}
+            />
+            <span className="plan-raster-sep">×</span>
+            <InputNumber<number>
+              size="small"
+              aria-label="Raster Y"
+              placeholder="Y"
+              precision={0}
+              min={1}
+              max={100000}
+              disabled={busy}
+              value={rasterDraft[1]}
+              onChange={(v) => updateRasterAxis(1, v)}
+            />
+          </div>
+        </div>
+
+        {draft.side === null && raster && (
+          <p className="plan-export-note">{t.planning.rasterFootprint(raster[0], raster[1])}</p>
+        )}
+        {rasterPartial && (
+          <Alert type="info" showIcon message={t.planning.rasterIncomplete} />
+        )}
+
+        {info.areaCount > 0 && (
+          <Checkbox
+            checked={draft.append}
+            disabled={busy}
+            onChange={(e) => change({append: e.target.checked})}
+          >
+            <TranslatedText text={t.planning.appendOriginalAreas(info.areaCount)} />
+          </Checkbox>
+        )}
+
+        {(draft.side || raster) && draft.targets.length > 0 && data && !data.regionsValid && (
+          <Alert type="warning" showIcon message={t.planning.regionsInvalidWarning} />
+        )}
+
+        <p className="plan-export-note">
+          <TranslatedText text={t.planning.exportDisclaimer} />
+        </p>
+
+        <h3>{t.planning.generateTitle}</h3>
+        <Button
+          type="primary"
+          block
+          icon={<FileCode2 size={15} />}
+          disabled={busy || !canExportMis}
+          onClick={() => downloadExport('mis')}
+        >
+          <TranslatedText text={t.planning.saveMisDraft} />
+        </Button>
+        <details className="sequence-replay">
+          <summary>{t.planning.replay}</summary>
+          <Button block icon={<Download size={15} />} disabled={busy || !canExportMis}
+            onClick={() => downloadExport('py')}>
+            {t.planning.downloadPython}
+          </Button>
+          <p className="plan-export-note">{t.planning.scriptHelp}</p>
+          <code className="sequence-command">uv run generate.py template.mis output.mis</code>
+        </details>
+      </div>
+    </div>
+  );
+}

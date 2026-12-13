@@ -11,6 +11,12 @@
   padding-bottom: 40px;
 }
 
+.plan-home .home-intro { max-width: none; }
+.plan-home .home-intro h1 { font-size: clamp(26px, 3.3vw, 40px); text-wrap: balance; }
+.plan-home .home-intro p { max-width: 760px; }
+.plan-home .ant-segmented-item-label { white-space: normal; }
+.plan-home .home-grid > * { min-width: 0; }
+
 .plan-import-card .ant-card-body {
   display: flex;
   flex-direction: column;
@@ -963,3 +969,18 @@
   .plan-sidebar-body { flex: auto; }
   .plan-stage-footer { flex-wrap: wrap; }
 }
+
+.sequence-command {
+  display: block;
+  padding: 10px;
+  background: var(--panel);
+  border-radius: 6px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.plan-section-card h3 { margin: 0; font-size: 14px; }
+.plan-step-action .ant-btn { height: auto; white-space: normal; }
+
+.sequence-replay summary { cursor: pointer; color: var(--green-dark); font-weight: 550; }
+.sequence-replay[open] > * + * { margin-top: 10px; }

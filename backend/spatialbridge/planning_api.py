@@ -17,7 +17,7 @@ from pydantic import BaseModel, FiniteFloat
 
 from .acquisition import Plan, Point
 from .ome_tiff import convert_tiff_to_png, is_tiff_path
-from .planning import Template, automatic_pairs, coordinates_csv, inside
+from .planning import Template, automatic_pairs, coordinates_csv, inside, pixel_preview, python_script
 from .registration import RegistrationError
 from .tiles import build_tile_pyramid
 
@@ -32,7 +32,7 @@ class MarkerHints(BaseModel):
 class Inputs(BaseModel):
     pre: str
     board: str
-    mis: str
+    mis: str | None = None
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -45,12 +45,35 @@ def source(folder: Path, role: str, names: dict) -> Path:
     return folder / ('mis.mis' if role == 'mis' else role + Path(names[role]).suffix.lower())
 
 
-def prepare(folder: Path, names: dict) -> dict:
+def load_template(path: Path) -> Template:
     try:
-        template = Template(folder / 'mis.mis')
+        return Template(path)
     except (ParseError, LookupError, ValueError, OSError, ArithmeticError) as exc:
         raise HTTPException(400, 'template') from exc
-    info = dict(names=names, **template.describe())
+
+
+def validate_name(name: str, role: str) -> None:
+    extensions = {'.mis', '.bak'} if role == 'mis' else {'.png', '.tif', '.tiff'}
+    if len(name) > 255 or '/' in name or '\\' in name or Path(name).suffix.lower() not in extensions:
+        raise HTTPException(400, 'files')
+
+
+async def checked_chunk(request: Request, limit: int) -> bytearray:
+    data = bytearray()
+    async for part in request.stream():
+        if len(data) + len(part) > limit:
+            raise HTTPException(413, 'size')
+        data.extend(part)
+    if not data or hashlib.sha256(data).hexdigest() != request.headers.get('x-chunk-sha256'):
+        raise HTTPException(400, 'chunk')
+    return data
+
+
+def prepare(folder: Path, names: dict) -> dict:
+    template = load_template(folder / 'mis.mis') if names['mis'] else None
+    info = dict(names=names, image='', teach=[], areaCount=0, outlines=[], raster=None, method=None)
+    if template:
+        info.update(template.describe())
     for role in ('board', 'pre'):
         path = source(folder, role, names)
         try:
@@ -59,7 +82,7 @@ def prepare(folder: Path, names: dict) -> dict:
                     raise ValueError('image')
                 info[role] = list(image.size)
                 image.verify()
-            if role == 'board' and not inside(template.teach, info[role]).all():
+            if role == 'board' and template and not inside(template.teach, info[role]).all():
                 raise HTTPException(400, 'bounds')
             if role == 'pre':
                 if is_tiff_path(path):
@@ -114,9 +137,8 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
     def create(inputs: Inputs) -> dict:
         names = inputs.model_dump()
         for role, name in names.items():
-            extensions = {'.mis', '.bak'} if role == 'mis' else {'.png', '.tif', '.tiff'}
-            if len(name) > 255 or '/' in name or '\\' in name or Path(name).suffix.lower() not in extensions:
-                raise HTTPException(400, 'files')
+            if name is not None:
+                validate_name(name, role)
         folder = base / uuid.uuid4().hex
         folder.mkdir(parents=True)
         write_json(folder / 'inputs.json', names)
@@ -126,14 +148,11 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
     async def upload(key: uuid.UUID, role: Role, offset: int, request: Request) -> dict:
         folder = directory(key, False)
         limit = 8 * 1024 * 1024 if role == 'mis' else CHUNK
-        data = bytearray()
-        async for part in request.stream():
-            if len(data) + len(part) > limit:
-                raise HTTPException(413, 'size')
-            data.extend(part)
-        if not data or hashlib.sha256(data).hexdigest() != request.headers.get('x-chunk-sha256'):
-            raise HTTPException(400, 'chunk')
-        path = source(folder, role, read(folder, 'inputs.json'))
+        data = await checked_chunk(request, limit)
+        names = read(folder, 'inputs.json')
+        if not names[role]:
+            raise HTTPException(400, 'files')
+        path = source(folder, role, names)
         if (key.hex in processing or (folder / 'ready.json').exists() or
                 offset != (path.stat().st_size if path.exists() else 0) or (role == 'mis' and offset)):
             raise HTTPException(409, 'chunk')
@@ -172,6 +191,28 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
         write_json(directory(key) / 'plan.json', plan.model_dump())
         return {}
 
+    @router.put('/{key}/template')
+    async def attach_template(key: uuid.UUID, name: str, request: Request) -> dict:
+        folder = directory(key)
+        validate_name(name, 'mis')
+        data = await checked_chunk(request, 8 * 1024 * 1024)
+        info = read(folder, 'ready.json')
+        if info['names']['mis']:
+            raise HTTPException(409, 'attached')
+        temp = folder / f'{uuid.uuid4().hex}.tmp'
+        try:
+            temp.write_bytes(data)
+            template = load_template(temp)
+            if not inside(template.teach, info['board']).all():
+                raise HTTPException(400, 'bounds')
+            info.update(template.describe())
+            info['names']['mis'] = name
+            temp.replace(folder / 'mis.mis')
+            write_json(folder / 'ready.json', info)
+        finally:
+            temp.unlink(missing_ok=True)
+        return info
+
     @router.get('/{key}/thumbnail')
     def thumbnail(key: uuid.UUID):
         folder = directory(key)
@@ -201,11 +242,15 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             raise HTTPException(400, 'ambiguous' if str(exc) == 'ambiguous' else 'markers') from exc
 
     @router.post('/{key}/project/{kind}')
-    def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'mis'], plan: Plan):
+    def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'mis', 'py'], plan: Plan):
         folder = directory(key)
         info = read(folder, 'ready.json')
-        template = Template(folder / 'mis.mis')
         try:
+            if not info['names']['mis']:
+                if kind != 'preview':
+                    raise ValueError('unattached')
+                return pixel_preview(plan.pairs, [t.position for t in plan.targets], info)
+            template = load_template(folder / 'mis.mis')
             result = plan.project(template, info, kind == 'preview')
             if kind == 'preview':
                 return result
@@ -215,6 +260,9 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             if not plan.raster:
                 raise ValueError('regions')
             draft = template.draft(result, plan.raster, plan.append, plan.prefix)
+            if kind == 'py':
+                return Response(python_script(template, info, plan), media_type='text/x-python',
+                                headers={'Content-Disposition': 'attachment; filename="generate.py"'})
             return Response(draft, media_type='application/xml')
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc

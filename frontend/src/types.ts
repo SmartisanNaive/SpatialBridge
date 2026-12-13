@@ -244,7 +244,7 @@ export type PlanPoint = [number, number];
 export type PlanPair = [PlanPoint, PlanPoint];
 export type PlanRole = 'pre' | 'board';
 export interface PlanInfo {
-  names: Record<PlanRole | 'mis', string>;
+  names: Record<PlanRole, string> & {mis: string | null};
   pre: PlanPoint;
   board: PlanPoint;
   tileSize: number;

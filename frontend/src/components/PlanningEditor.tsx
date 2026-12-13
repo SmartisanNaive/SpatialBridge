@@ -23,9 +23,6 @@ import {
   Undo2,
   Redo2,
   Crosshair,
-  Download,
-  FileCode2,
-  FileSpreadsheet,
   Maximize2,
   MousePointer,
   Move,
@@ -38,7 +35,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {editPlan, newTargets} from '../targetEditing';
-import {AcquisitionReview} from './AcquisitionReview';
+import {SequenceOutput} from './SequenceOutput';
+import {TemplateUpload} from './TemplateUpload';
+import {sha256Hex} from '../hash';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
 import {
@@ -48,10 +47,9 @@ import {
   computeAffineResiduals,
   findNearestPointIndex,
   formatPoint,
-  isBoardFilenameMismatch,
   parseTargets,
   planError,
-  sanitizeAreaPrefix,
+  validatePlanFile,
 } from '../planning';
 import type {PlanInfo, PlanPair, PlanPoint, PlanProjection, PlanRole, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
@@ -61,6 +59,7 @@ interface Props {
   id: string;
   info: PlanInfo;
   plan?: TargetPlan | null;
+  onTemplate: (info: PlanInfo) => void;
   onSaved?: (plan: TargetPlan) => void;
   onExit: () => void;
 }
@@ -90,7 +89,7 @@ function initialPlan(info: PlanInfo): TargetPlan {
   };
 }
 
-export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props) {
+export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onExit}: Props) {
   const {t, language} = useI18n();
   const [msgApi, msgContextHolder] = message.useMessage();
   const [modalApi, modalContextHolder] = Modal.useModal();
@@ -102,10 +101,11 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const [showBeam, setShowBeam] = useState(true);
   const [showAnchors, setShowAnchors] = useState(false);
   const [saved, setSaved] = useState<TargetPlan>(draft);
+  const [startedBlank] = useState(() => !info.names.mis);
   const [activeTab, setActiveTab] = useState<SidebarTab>(() =>
-    (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
+    startedBlank || (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
   );
-  const [mode, setMode] = useState<ActionMode>(() => ((plan?.pairs.length ?? 0) > 0 ? 'browse' : 'anchors'));
+  const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' ? (plan?.targets.length ? 'browse' : 'targets') : 'anchors');
   const [expanded, setExpanded] = useState(false);
   const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
   const layout: ViewportLayout = dual ? (window.innerWidth >= 1024 ? 'split' : 'stacked')
@@ -121,10 +121,6 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const [focusPair, setFocusPair] = useState<{pre?: PlanViewerFocus; board?: PlanViewerFocus}>({});
 
   const [batch, setBatch] = useState('');
-  const [prefixInput, setPrefixInput] = useState(draft.prefix);
-  const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
-    draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
-  );
   const [originals, setOriginals] = useState(false);
   const [localMarkersOnly, setLocalMarkersOnly] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -146,11 +142,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const dirty = saved !== draft;
   const outside = useMemo(() => records.flatMap((row, i) => row.enabled && data?.valid[i] === false ? [i] : []), [records, data]);
   const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.overlaps ?? [])]), [data]);
-  const canExportCsv = Boolean(data && count && !outside.length && draft.confirmed);
-  const mismatch = useMemo(
-    () => isBoardFilenameMismatch(info.image, info.names.board),
-    [info.image, info.names.board],
-  );
+  const canExportCsv = Boolean(info.names.mis && data && count && !outside.length && draft.confirmed);
   const affineStats = useMemo(() => computeAffineResiduals(pairs), [pairs]);
 
   const change = useCallback((patch: Partial<TargetPlan>) => {
@@ -438,7 +430,23 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
     });
   };
 
-  const downloadExport = (kind: 'mis' | 'csv') => {
+  const attachTemplate = (file: File) => {
+    void runTask(async () => {
+      const errorCode = validatePlanFile('mis', file);
+      if (errorCode) throw new Error(errorCode);
+      const body = await file.arrayBuffer();
+      const attached = await apiFetch<PlanInfo>(`${base}/template?name=${encodeURIComponent(file.name)}`, {
+        method: 'PUT', body, headers: {'X-Chunk-SHA256': await sha256Hex(body)},
+      });
+      onTemplate(attached);
+      change({confirmed: false, raster: initialPlan(attached).raster});
+      msgApi.success(t.planning.attachedNotice);
+    });
+  };
+
+  const downloadExport = (kind: 'mis' | 'csv' | 'py') => {
+    const templateName = info.names.mis;
+    if (!templateName) return;
     void runTask(async () => {
       const response = await fetch(apiUrl(`${base}/project/${kind}`), {
         method: 'POST',
@@ -452,23 +460,11 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
       const blob = await response.blob();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = buildPlanExportFilename(info.names.mis, id, kind);
+      link.download = buildPlanExportFilename(templateName, id, kind);
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-      msgApi.success(kind === 'csv' ? t.planning.exportedCsvNotice : t.planning.exportedMisNotice);
+      msgApi.success(kind === 'py' ? t.planning.pythonNotice : kind === 'csv' ? t.planning.exportedCsvNotice : t.planning.exportedMisNotice);
     });
-  };
-
-  const updateRasterAxis = (axis: 0 | 1, value: number | null) => {
-    const next: [number | null, number | null] = [...rasterDraft] as [number | null, number | null];
-    next[axis] = value;
-    setRasterDraft(next);
-    const [rx, ry] = next;
-    if (rx !== null && ry !== null && Number.isInteger(rx) && Number.isInteger(ry) && rx > 0 && ry > 0) {
-      change({raster: [rx, ry]});
-    } else {
-      change({raster: null});
-    }
   };
 
   const anchors = pairs.map((pair) => pair[0]);
@@ -495,9 +491,11 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
   const rolesToRender: PlanRole[] =
     layout === 'pre' ? ['pre'] : layout === 'board' ? ['board'] : ['pre', 'board'];
 
-  const rasterPartial = (rasterDraft[0] !== null) !== (rasterDraft[1] !== null);
   const canExportMis = canExportCsv && Boolean(info.method && data?.regionsValid && raster);
 
+  const nextTab = activeTab === 'export' ? 'targets'
+    : activeTab === 'targets' ? (pairs.length >= 3 && affineStats.valid ? 'export' : 'register')
+    : startedBlank && count ? 'export' : 'targets';
   const registerBadge =
     pairs.length >= 3 && affineStats.valid ? (
       <Tag color="success">{pairs.length}</Tag>
@@ -549,11 +547,11 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
           <div className="plan-steps" role="tablist">
             {(
               [
-                {key: 'register', num: '01', label: t.planning.tabRegistration, badge: registerBadge},
-                {key: 'targets', num: '02', label: t.planning.tabTargets, badge: targetsBadge},
+                {key: 'register', num: startedBlank ? '02' : '01', label: t.planning.tabRegistration, badge: registerBadge},
+                {key: 'targets', num: startedBlank ? '01' : '02', label: t.planning.tabTargets, badge: targetsBadge},
                 {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
               ] as const
-            ).map((tab) => (
+            ).slice().sort((a, b) => a.num.localeCompare(b.num)).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
@@ -615,7 +613,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
               const isBoard = role === 'board';
               const viewerRef = isBoard ? boardViewerRef : preViewerRef;
               return (
-                <section key={role} className="plan-viewport-card">
+                <section key={`${activeTab}-${role}`} className="plan-viewport-card">
                   <header className="plan-viewport-head">
                     <div className="plan-viewport-title">
                       <span className={`tab-dot ${isBoard ? 'dot-after' : 'dot-pre'}`} />
@@ -738,6 +736,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
           <div className="plan-sidebar-body" key={activeTab}>
             {activeTab === 'register' && (
               <div className="plan-tab-pane">
+                {!info.names.mis && <TemplateUpload busy={busy} onFile={attachTemplate} />}
                 {pairs.length < 3 ? (
                   <Alert type="warning" showIcon message={t.planning.pairsNeedThree} />
                 ) : !affineStats.valid ? (
@@ -886,7 +885,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
 
             {activeTab === 'targets' && (
               <div className="plan-tab-pane">
-                {pairs.length < 3 && <Alert type="warning" message={t.planning.pairsNeedThree} />}
+                {!info.names.mis && <Alert type="info" message={t.planning.pixelOnly} />}
                 <div className="plan-section-card">
                   <div className="plan-action-row">
                     <Button type={mode === 'targets' ? 'primary' : 'default'} disabled={busy}
@@ -898,8 +897,8 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                     aria-label={t.planning.groupForNew} onChange={(e) => setGroup(e.target.value)} />
                   <div className="plan-layers" aria-label={t.planning.layers}>
                     <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
-                    <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
-                    <Checkbox checked={showRegions} onChange={(e) => setShowRegions(e.target.checked)}>{t.planning.legendExportArea}</Checkbox>
+                    <Checkbox disabled={!info.names.mis} checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                    <Checkbox disabled={!info.names.mis} checked={showRegions} onChange={(e) => setShowRegions(e.target.checked)}>{t.planning.legendExportArea}</Checkbox>
                   </div>
                 </div>
                 {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
@@ -915,7 +914,7 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
                       min={0.01}
                       max={100000}
                       placeholder="µm"
-                      disabled={busy}
+                      disabled={busy || !info.names.mis}
                       value={draft.diameter}
                       onChange={(diameter) => change({diameter})}
                     />
@@ -1132,139 +1131,19 @@ export default function PlanningEditor({id, info, plan, onSaved, onExit}: Props)
             )}
 
             {activeTab === 'export' && (
-              <div className="plan-tab-pane">
-                <div className="plan-section-card">
-                  <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} />
-                  <div className="plan-kv-grid">
-                    <span>{t.planning.imageFileLabel}</span>
-                    <code title={info.image}>{info.image}</code>
-                    <span>{t.planning.methodLabel}</span>
-                    <code title={info.method ?? ''}>{info.method || t.planning.methodMissing}</code>
-                  </div>
-
-                  {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
-
-                  <Checkbox
-                    checked={draft.confirmed}
-                    disabled={busy}
-                    onChange={(e) => change({confirmed: e.target.checked})}
-                  >
-                    <TranslatedText text={t.planning.confirmFrameLabel} />
-                  </Checkbox>
-
-                  <Button
-                    block
-                    icon={<FileSpreadsheet size={15} />}
-                    disabled={busy || !canExportCsv}
-                    onClick={() => downloadExport('csv')}
-                  >
-                    <TranslatedText text={t.planning.exportCsv} />
-                  </Button>
-                </div>
-
-                <div className="plan-section-card">
-                  <div className="plan-field-row">
-                    <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
-                    <Input
-                      size="small"
-                      maxLength={32}
-                      disabled={busy}
-                      value={prefixInput}
-                      onBlur={() => setPrefixInput(draft.prefix)}
-                      onChange={(e) => {
-                        const cleaned = sanitizeAreaPrefix(e.target.value);
-                        setPrefixInput(cleaned);
-                        if (cleaned) change({prefix: cleaned});
-                      }}
-                    />
-                  </div>
-
-                  <div className="plan-field-row">
-                    <span><TranslatedText text={t.planning.squareSideLabel} /></span>
-                    <InputNumber<number>
-                      size="small"
-                      min={0.01}
-                      max={100000}
-                      placeholder={t.planning.autoSize}
-                      disabled={busy}
-                      value={draft.side}
-                      onChange={(side) => change({side})}
-                    />
-                  </div>
-
-                  <div className="plan-field-row">
-                    <span><TranslatedText text={t.planning.rasterLabel} /></span>
-                    <div className="plan-raster-inputs">
-                      <InputNumber<number>
-                        size="small"
-                        aria-label="Raster X"
-                        placeholder="X"
-                        precision={0}
-                        min={1}
-                        max={100000}
-                        disabled={busy}
-                        value={rasterDraft[0]}
-                        onChange={(v) => updateRasterAxis(0, v)}
-                      />
-                      <span className="plan-raster-sep">×</span>
-                      <InputNumber<number>
-                        size="small"
-                        aria-label="Raster Y"
-                        placeholder="Y"
-                        precision={0}
-                        min={1}
-                        max={100000}
-                        disabled={busy}
-                        value={rasterDraft[1]}
-                        onChange={(v) => updateRasterAxis(1, v)}
-                      />
-                    </div>
-                  </div>
-
-                  {draft.side === null && raster && (
-                    <p className="plan-export-note">{t.planning.rasterFootprint(raster[0], raster[1])}</p>
-                  )}
-                  {rasterPartial && (
-                    <Alert type="info" showIcon message={t.planning.rasterIncomplete} />
-                  )}
-
-                  {info.areaCount > 0 && (
-                    <Checkbox
-                      checked={draft.append}
-                      disabled={busy}
-                      onChange={(e) => change({append: e.target.checked})}
-                    >
-                      <TranslatedText text={t.planning.appendOriginalAreas(info.areaCount)} />
-                    </Checkbox>
-                  )}
-
-                  {(draft.side || raster) && targets.length > 0 && data && !data.regionsValid && (
-                    <Alert type="warning" showIcon message={t.planning.regionsInvalidWarning} />
-                  )}
-
-                  <p className="plan-export-note">
-                    <TranslatedText text={t.planning.exportDisclaimer} />
-                  </p>
-
-                  <Button
-                    type="primary"
-                    block
-                    icon={<FileCode2 size={15} />}
-                    disabled={busy || !canExportMis}
-                    onClick={() => downloadExport('mis')}
-                  >
-                    <Download size={14} style={{marginRight: 4}} />
-                    <TranslatedText text={t.planning.saveMisDraft} />
-                  </Button>
-                </div>
-              </div>
+              info.names.mis ? (
+                <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
+                  locateTarget={locateTarget} busy={busy} change={change} downloadExport={downloadExport}
+                  canExportCsv={canExportCsv} canExportMis={canExportMis} />
+              ) : <TemplateUpload busy={busy} onFile={attachTemplate} />
             )}
           </div>
           <div className="plan-step-action">
             <Button block type={activeTab === 'export' ? 'default' : 'primary'}
-              disabled={busy || (activeTab !== 'export' && (!data || (activeTab === 'targets' && !count)))}
-              onClick={() => goTo(activeTab === 'targets' ? 'export' : 'targets')}>
-              {activeTab === 'register' ? t.planning.nextTargets : activeTab === 'targets' ? t.planning.nextExport : t.planning.backTargets}
+              disabled={busy || (activeTab === 'register' && !data) || (activeTab === 'targets' && (!count || (nextTab === 'export' && !data)))}
+              onClick={() => goTo(nextTab)}>
+              {activeTab === 'export' ? t.planning.backTargets : nextTab === 'register' ? t.planning.nextPair
+                : nextTab === 'targets' ? t.planning.nextTargets : t.planning.nextExport}
             </Button>
           </div>
         </aside>
