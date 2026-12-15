@@ -347,6 +347,8 @@
 
 .plan-viewport-title {
   display: flex;
+  flex: 1;
+  overflow: hidden;
   align-items: center;
   gap: 7px;
   min-width: 0;
@@ -441,9 +443,9 @@
   bottom: 10px !important;
   width: 112px !important;
   height: 70px !important;
-  border: 1px solid rgba(231, 244, 238, 0.35) !important;
-  border-radius: 5px !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(231, 244, 238, 0.35);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
   z-index: 20 !important;
 }
 
@@ -530,17 +532,22 @@
 }
 
 .plan-steps {
-  display: inline-flex;
+  display: flex;
+  max-width: 100%;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 4px;
   padding: 3px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   background: #eff5f2;
   border: 1px solid #d8e4de;
   border-radius: 9px;
 }
 
 .plan-steps .plan-tab-btn {
+  flex: 0 0 auto;
   height: 28px;
   padding: 0 12px;
   font-weight: 580;
@@ -578,6 +585,14 @@
   background: transparent;
   color: #dcece4;
   cursor: pointer;
+}
+
+.plan-tools button:enabled:focus-visible,
+.plan-vp-btn:focus-visible,
+.plan-tab-btn:focus-visible,
+.plan-list-row:focus-visible {
+  outline: 2px solid #63a88f;
+  outline-offset: 1px;
 }
 
 .plan-tools svg { width: 17px; height: 17px; }

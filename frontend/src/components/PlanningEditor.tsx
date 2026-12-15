@@ -56,6 +56,7 @@ import {
 import type {PlanInfo, PlanPair, PlanPoint, PlanProjection, PlanRole, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
 import PlanViewer, {type PlanViewerFocus, type PlanViewerHandle} from './PlanViewer';
+import {handleTabListKeyDown} from './tabNavigation';
 
 interface Props {
   id: string;
@@ -553,7 +554,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   );
 
   const stepTabs = (
-    <div className="plan-steps" role="tablist">
+    <div className="plan-steps" role="tablist" aria-label={t.planning.tagline} onKeyDown={handleTabListKeyDown}>
       {(
         [
           {key: 'register', num: startedBlank ? '02' : '01', label: t.planning.tabRegistration, badge: registerBadge},
@@ -565,7 +566,10 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           key={tab.key}
           type="button"
           role="tab"
+          id={`plan-tab-${tab.key}`}
           aria-selected={activeTab === tab.key}
+          aria-controls={`plan-panel-${tab.key}`}
+          tabIndex={activeTab === tab.key ? 0 : -1}
           className={`plan-tab-btn${activeTab === tab.key ? ' is-active' : ''}`}
           disabled={busy || (tab.key === 'export' && (!count || pairs.length < 3 || !affineStats.valid))}
           onClick={() => goTo(tab.key)}
@@ -801,8 +805,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           )}
         </section>
 
-        <aside className="plan-sidebar" aria-label="Planning controls">
-          <div className="plan-sidebar-body" key={activeTab}>
+        <aside className="plan-sidebar" aria-label={t.planning.tagline}>
+          <div
+            className="plan-sidebar-body"
+            key={activeTab}
+            role="tabpanel"
+            id={`plan-panel-${activeTab}`}
+            aria-labelledby={`plan-tab-${activeTab}`}
+          >
             {activeTab === 'register' && (
               <div className="plan-tab-pane">
                 {!info.names.mis && <TemplateUpload busy={busy} onFile={attachTemplate} />}
@@ -940,6 +950,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                                 type="text"
                                 danger
                                 icon={<Trash2 size={13} />}
+                                aria-label={`${t.planning.deletePair} ${i + 1}`}
                                 disabled={busy}
                                 onClick={() => {
                                   switchMode('anchors');
@@ -1062,6 +1073,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                           size="small"
                           danger
                           icon={<Trash2 size={13} />}
+                          aria-label={`${t.planning.deleteTarget} #${records[selected].id}`}
                           disabled={busy}
                           onClick={() => deleteTarget(selected)}
                         />
@@ -1192,6 +1204,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                                 type="text"
                                 danger
                                 icon={<Trash2 size={13} />}
+                                aria-label={`${t.planning.deleteTarget} #${records[idx].id}`}
                                 disabled={busy}
                                 onClick={(e) => {
                                   e.stopPropagation();

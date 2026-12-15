@@ -292,8 +292,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .icon-button:hover { color: var(--green); background: #e7f0ec; }
 .control-section { padding: 12px 16px 14px; border-top: 1px solid #e6eeea; }
 .project-summary { padding-top: 9px; border-top: 0; }
-.summary-row { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 3.5px 0; font-size: 11px; }
-.summary-row span { color: #7f8f89; font-weight: 360; }
+.summary-row { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); gap: 8px; padding: 3.5px 0; font-size: 11px; }
+.summary-row span { color: #7f8f89; font-weight: 360; line-height: 1.5; }
 .summary-row strong { overflow: hidden; color: #3d524b; font-size: 11px; font-weight: 480; text-overflow: ellipsis; white-space: nowrap; }
 .summary-row strong.summary-success { color: var(--green); }
 .summary-row strong.summary-muted { color: #9a8068; }
@@ -513,9 +513,8 @@ button { -webkit-tap-highlight-color: transparent; }
   .home-recent-card { padding: 20px; }
   .processing-page { width: min(100% - 28px, 720px); margin: 6vh auto; }
   .processing-card { padding: 26px 22px; }
-  .header-observation { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  .header-observation::-webkit-scrollbar { display: none; }
-  .observation-controls { min-width: max-content; max-width: none; margin-inline: auto; }
+  .header-observation { justify-content: flex-start; }
+  .observation-controls { min-width: max-content; max-width: none; margin-inline: 0; }
   .view-tabs button { flex: 0 0 auto; justify-content: center; padding-inline: 8px; font-size: 11px; }
   .view-tabs .tab-dot { display: none; }
   .mobile-actions { display: inline-flex; }

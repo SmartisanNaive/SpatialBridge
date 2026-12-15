@@ -354,6 +354,9 @@ export interface Translations {
     compareLayerAria: (left: string, right: string) => string;
     lensLayerAria: (outer: string, inner: string) => string;
     activityLayers: string;
+    activityBar: string;
+    canvasTools: string;
+    layoutControls: string;
     activityIon: string;
     activityReport: string;
     activitySettings: string;

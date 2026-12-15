@@ -565,16 +565,49 @@
   background: rgba(201, 226, 216, 0.16);
 }
 
+.wb-panel-backdrop {
+  display: none;
+}
+
 /* Responsive behavior for narrow screens */
 @media (max-width: 960px) {
   .wb-header-layout-group {
     display: none;
   }
 
-  .wb-sidebar:not(.is-collapsed) {
+  .wb-shell:has(.wb-sidebar:not(.is-collapsed)) .wb-panel-backdrop,
+  .wb-shell:has(.wb-inspector:not(.is-collapsed)) .wb-panel-backdrop {
+    position: absolute;
+    inset: 0 0 0 46px;
+    z-index: 39;
+    display: block;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(15, 34, 28, 0.2);
+    cursor: default;
+  }
+
+  .wb-sidebar,
+  .wb-inspector {
+    transition: none;
+  }
+
+  .wb-sidebar:not(.is-collapsed),
+  .wb-inspector:not(.is-collapsed) {
     position: absolute;
     top: 0;
     bottom: 0;
+  }
+
+  .wb-sidebar:not(.is-collapsed),
+  .wb-inspector:not(.is-collapsed) {
+    width: min(352px, calc(100vw - 72px)) !important;
+  }
+
+  .wb-sidebar:not(.is-collapsed) {
     left: 46px;
     max-width: calc(100vw - 46px);
     box-shadow: 10px 0 28px rgba(15, 34, 28, 0.22);
@@ -602,6 +635,11 @@
   .wb-activity-bar {
     flex: 0 0 40px;
     width: 40px;
+  }
+
+  .wb-shell:has(.wb-sidebar:not(.is-collapsed)) .wb-panel-backdrop,
+  .wb-shell:has(.wb-inspector:not(.is-collapsed)) .wb-panel-backdrop {
+    left: 40px;
   }
 
   .wb-sidebar:not(.is-collapsed) {

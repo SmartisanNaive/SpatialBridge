@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import {projectName, selectInitialViewport} from '../flow';
 import {AppHeader} from './AppHeader';
+import {handleTabListKeyDown} from './tabNavigation';
 import './Workbench.css';
 import type {
   ActivityTab,
@@ -115,7 +116,7 @@ export function ToolButton({
 }) {
   return (
     <Tooltip title={shortcut ? `${label} · ${shortcut}` : label} placement="top">
-      <button type="button" className={`tool-button${active ? ' is-active' : ''}`} onClick={onClick} disabled={disabled}>
+      <button type="button" className={`tool-button${active ? ' is-active' : ''}`} onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active || undefined}>
         <span className="tool-button-icon">{icon}</span>
         <span><TranslatedText text={label} /></span>
       </button>
@@ -139,7 +140,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
   const [manualPoints, setManualPoints] = useState<ManualPoint[]>([]);
 
   // VS Code-style Workbench Shell state
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 900);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 960);
   const [activityTab, setActivityTab] = useState<ActivityTab>('layers');
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [bottomOpen, setBottomOpen] = useState(false);
@@ -202,7 +203,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
   const toggleZenMode = useCallback(() => {
     if (!sidebarOpen && !bottomOpen && !inspectorOpen) {
       const prev = zenSnapshotRef.current;
-      setSidebarOpen(prev?.sidebarOpen ?? window.innerWidth > 900);
+      setSidebarOpen(prev?.sidebarOpen ?? window.innerWidth > 960);
       setBottomOpen(prev?.bottomOpen ?? false);
       setInspectorOpen(prev?.inspectorOpen ?? false);
       zenSnapshotRef.current = null;
@@ -214,6 +215,24 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     setInspectorOpen(false);
   }, [sidebarOpen, bottomOpen, inspectorOpen]);
 
+  const narrowViewportRef = useRef(window.innerWidth <= 960);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 960px)');
+    const handleViewportChange = () => {
+      if (media.matches === narrowViewportRef.current) return;
+      narrowViewportRef.current = media.matches;
+      if (media.matches) {
+        setSidebarOpen(false);
+        setInspectorOpen(false);
+        setResizingTarget(null);
+        document.body.style.cursor = '';
+      }
+    };
+    media.addEventListener('change', handleViewportChange);
+    return () => media.removeEventListener('change', handleViewportChange);
+  }, []);
+
   const handleActivityClick = (tab: ActivityTab) => {
     if (sidebarOpen && activityTab === tab) {
       setSidebarOpen(false);
@@ -221,6 +240,14 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     }
     setActivityTab(tab);
     setSidebarOpen(true);
+    if (window.innerWidth <= 960) setInspectorOpen(false);
+  };
+
+  const closeInspector = () => {
+    spotRequestRef.current += 1;
+    setSelectedSpot(null);
+    setSpotLoading(false);
+    setInspectorOpen(false);
   };
 
   const openBottomPanel = useCallback((tab?: BottomPanelTab) => {
@@ -233,7 +260,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     setInspectorWidth(DEFAULT_INSPECTOR_WIDTH);
     setBottomHeight(DEFAULT_BOTTOM_HEIGHT);
     setBottomMaximized(false);
-    setSidebarOpen(window.innerWidth > 900);
+    setSidebarOpen(window.innerWidth > 960);
     setBottomOpen(false);
     setInspectorOpen(Boolean(selectedSpot));
     setActivityTab('layers');
@@ -287,6 +314,18 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (target?.isContentEditable) return;
 
+      if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && window.innerWidth <= 960) {
+        if (inspectorOpen || sidebarOpen) {
+          event.preventDefault();
+          spotRequestRef.current += 1;
+          setSelectedSpot(null);
+          setSpotLoading(false);
+          setInspectorOpen(false);
+          setSidebarOpen(false);
+        }
+        return;
+      }
+
       if (event.metaKey || event.ctrlKey) {
         const lower = event.key.toLowerCase();
         if (lower === 'b' && !event.shiftKey && !event.altKey) {
@@ -323,7 +362,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [toggleZenMode]);
+  }, [inspectorOpen, sidebarOpen, toggleZenMode]);
 
   useEffect(() => () => {
     spotRequestRef.current += 1;
@@ -488,7 +527,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
       if (typeof settings.showGrid === 'boolean') setShowGrid(settings.showGrid);
       if (typeof settings.showPits === 'boolean') setShowPits(settings.showPits);
       if (typeof settings.overlayOpacity === 'number') setOverlayOpacity(settings.overlayOpacity);
-      if (typeof settings.sidebarOpen === 'boolean') setSidebarOpen(settings.sidebarOpen);
+      setSidebarOpen(window.innerWidth > 960 && Boolean(settings.sidebarOpen));
       if (typeof settings.reducedMotion === 'boolean') setReducedMotion(settings.reducedMotion);
       if (settings.activityTab === 'layers' || settings.activityTab === 'ion' || settings.activityTab === 'report' || settings.activityTab === 'settings') {
         setActivityTab(settings.activityTab);
@@ -497,7 +536,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
       if (typeof settings.bottomOpen === 'boolean') setBottomOpen(settings.bottomOpen);
       if (settings.bottomTab === 'picker' || settings.bottomTab === 'table') setBottomTab(settings.bottomTab);
       if (typeof settings.bottomHeight === 'number') setBottomHeight(clamp(settings.bottomHeight, 180, 520));
-      if (typeof settings.inspectorOpen === 'boolean') setInspectorOpen(settings.inspectorOpen);
+      if (typeof settings.inspectorOpen === 'boolean') setInspectorOpen(window.innerWidth > 960 && settings.inspectorOpen);
       if (typeof settings.inspectorWidth === 'number') setInspectorWidth(clamp(settings.inspectorWidth, 280, 540));
       setLayer(nextLayer);
     };
@@ -643,6 +682,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     setLayer(choice);
     setSpotLoading(false);
     setSelectedSpot(null);
+    if (window.innerWidth <= 960) setInspectorOpen(false);
   };
   const chooseMode = (nextMode: ViewMode) => {
     spotRequestRef.current += 1;
@@ -651,6 +691,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     setLayer(nextLayer);
     setSpotLoading(false);
     setSelectedSpot(null);
+    if (window.innerWidth <= 960) setInspectorOpen(false);
   };
   const toggleComparisonLayers = () => {
     setSwapLayers((prev) => !prev);
@@ -666,6 +707,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
     setSelectedSpot(null);
     setSpotLoading(true);
     setInspectorOpen(true);
+    if (window.innerWidth <= 960) setSidebarOpen(false);
     try {
       const fieldQuery = selectedFieldKey ? `&field=${encodeURIComponent(selectedFieldKey)}` : '';
       const match = await apiFetch<NearestSpot>(
@@ -748,14 +790,14 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
             <div className="header-observation">
               <LayoutGroup id="observation-controls">
                 <div className="observation-controls">
-                  <nav className="view-tabs mode-tabs" aria-label={t.workbench.viewMode} role="tablist">
+                  <nav className="view-tabs mode-tabs" aria-label={t.workbench.viewMode} role="tablist" onKeyDown={handleTabListKeyDown}>
                     {([
                       ['single', t.workbench.modeSingle, t.workbench.modeSingleHint],
                       ['compare', t.workbench.modeCompare, t.workbench.modeCompareHint],
                       ['lens', t.workbench.modeLens, t.workbench.modeLensHint],
                     ] as Array<[ViewMode, string, string]>).map(([value, label, hint]) => (
                       <Tooltip title={hint} key={value}>
-                        <button type="button" role="tab" aria-selected={mode === value} className={mode === value ? 'is-active' : ''} onClick={() => chooseMode(value)}>
+                        <button type="button" role="tab" aria-selected={mode === value} tabIndex={mode === value ? 0 : -1} className={mode === value ? 'is-active' : ''} onClick={() => chooseMode(value)}>
                           {mode === value && <motion.span className="tab-selection" layoutId="observation-mode-selection" transition={{duration: reducedMotion ? 0 : .18}} />}
                           <span className="tab-label"><TranslatedText text={label} /></span>
                         </button>
@@ -817,7 +859,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
           }
           actions={
             <>
-              <div className="wb-header-layout-group" role="group" aria-label="workbench-layout">
+              <div className="wb-header-layout-group" role="group" aria-label={t.workbench.layoutControls}>
                 <Tooltip title={t.workbench.toggleSidebar}>
                   <button
                     type="button"
@@ -882,11 +924,13 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                 {key: 'home', label: t.common.backHome},
               ], onClick: ({key}) => {
                 if (key === 'layers' || key === 'ion' || key === 'report') {
-                  setActivityTab(key);
-                  setSidebarOpen(true);
+                  handleActivityClick(key);
                 }
                 if (key === 'spectrum') openBottomPanel('picker');
-                if (key === 'inspector') setInspectorOpen((v) => !v);
+                if (key === 'inspector') {
+                  setSidebarOpen(false);
+                  setInspectorOpen((v) => !v);
+                }
                 if (key === 'export' && maldiAvailable) window.open(`${apiUrl(`/projects/${project.id}/burn-pits.csv`)}${selectedFieldKey ? `?field=${encodeURIComponent(selectedFieldKey)}` : ''}`, '_blank');
                 if (key === 'lang') toggleLanguage();
                 if (key === 'home') handleGoHome();
@@ -898,8 +942,18 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
         />
 
         <div ref={shellRef} className={`wb-shell${resizingTarget ? ' is-resizing' : ''}`}>
+          <button
+            type="button"
+            className="wb-panel-backdrop"
+            tabIndex={-1}
+            aria-label={t.common.close}
+            onClick={() => {
+              if (inspectorOpen) closeInspector();
+              else setSidebarOpen(false);
+            }}
+          />
           {/* Far-left VS Code Activity Bar */}
-          <nav className="wb-activity-bar" aria-label="Workbench Activity Bar">
+          <nav className="wb-activity-bar" aria-label={t.workbench.activityBar}>
             <div className="wb-activity-group">
               <Tooltip title={t.workbench.activityLayers} placement="right">
                 <button
@@ -971,6 +1025,8 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
             className={`wb-sidebar${sidebarOpen ? '' : ' is-collapsed'}`}
             style={{width: sidebarOpen ? sidebarWidth : 0}}
             aria-label={sidebarTitle}
+            aria-hidden={!sidebarOpen}
+            {...{inert: !sidebarOpen ? '' : undefined}}
           >
             <div className="wb-panel-header">
               <span className="wb-panel-title"><TranslatedText text={sidebarTitle} /></span>
@@ -1350,7 +1406,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                     lensSwap={swapLayers}
                     reducedMotion={reducedMotion}
                   />
-                  <motion.div className="canvas-toolbar" role="toolbar" aria-label="canvas-toolbar">
+                  <motion.div className="canvas-toolbar" role="toolbar" aria-label={t.workbench.canvasTools}>
                     <div className="canvas-toolbar-surface">
                       <ToolButton icon={<ZoomInOutlined />} label={t.workbench.zoomIn} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-in')} shortcut="+" />
                       <ToolButton icon={<ZoomOutOutlined />} label={t.workbench.zoomOut} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-out')} shortcut="−" />
@@ -1386,11 +1442,12 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                   aria-label={t.workbench.spectrumDockTitle}
                 >
                   <div className="wb-bottom-header">
-                    <div className="wb-bottom-tabs" role="tablist">
+                    <div className="wb-bottom-tabs" role="tablist" aria-label={t.workbench.spectrumDockTitle} onKeyDown={handleTabListKeyDown}>
                       <button
                         type="button"
                         role="tab"
                         aria-selected={bottomTab === 'picker'}
+                        tabIndex={bottomTab === 'picker' ? 0 : -1}
                         className={`wb-bottom-tab${bottomTab === 'picker' ? ' is-active' : ''}`}
                         onClick={() => setBottomTab('picker')}
                       >
@@ -1401,6 +1458,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                         type="button"
                         role="tab"
                         aria-selected={bottomTab === 'table'}
+                        tabIndex={bottomTab === 'table' ? 0 : -1}
                         className={`wb-bottom-tab${bottomTab === 'table' ? ' is-active' : ''}`}
                         onClick={() => setBottomTab('table')}
                       >
@@ -1518,6 +1576,8 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
             className={`wb-inspector${inspectorOpen ? '' : ' is-collapsed'}`}
             style={{width: inspectorOpen ? inspectorWidth : 0}}
             aria-label={t.workbench.inspectorTitle}
+            aria-hidden={!inspectorOpen}
+            {...{inert: !inspectorOpen ? '' : undefined}}
           >
             <div className="wb-panel-header">
               <span className="wb-panel-title">
@@ -1529,7 +1589,7 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                   <button
                     type="button"
                     className="icon-button"
-                    onClick={() => setInspectorOpen(false)}
+                    onClick={closeInspector}
                     aria-label={t.workbench.closeSpotDetails}
                   >
                     <CloseOutlined />
