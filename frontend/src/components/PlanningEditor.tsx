@@ -29,6 +29,7 @@ import {
   Move,
   Plus,
   RotateCcw,
+  Rows2,
   Save,
   Sparkles,
   Trash2,
@@ -111,9 +112,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   );
   const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' ? (plan?.targets.length ? 'browse' : 'targets') : 'anchors');
   const [expanded, setExpanded] = useState(false);
+  const [splitLayout, setSplitLayout] = useState<'split' | 'stacked'>(() => {
+    const preWide = info.pre[0] / Math.max(1, info.pre[1]) >= 2.2;
+    const boardWide = info.board[0] / Math.max(1, info.board[1]) >= 2.0;
+    return preWide && boardWide ? 'stacked' : 'split';
+  });
   const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
-  const layout: ViewportLayout = dual ? (window.innerWidth >= 1024 ? 'split' : 'stacked')
-    : activeTab === 'targets' ? 'pre' : 'board';
+  const layout: ViewportLayout = dual ? splitLayout : activeTab === 'targets' ? 'pre' : 'board';
 
   const [firstMarker, setFirstMarker] = useState<PlanPoint>();
   const [pending, setPending] = useState<PlanPoint>();
@@ -547,13 +552,41 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     </>
   );
 
+  const stepTabs = (
+    <div className="plan-steps" role="tablist">
+      {(
+        [
+          {key: 'register', num: startedBlank ? '02' : '01', label: t.planning.tabRegistration, badge: registerBadge},
+          {key: 'targets', num: startedBlank ? '01' : '02', label: t.planning.tabTargets, badge: targetsBadge},
+          {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
+        ] as const
+      ).slice().sort((a, b) => a.num.localeCompare(b.num)).map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === tab.key}
+          className={`plan-tab-btn${activeTab === tab.key ? ' is-active' : ''}`}
+          disabled={busy || (tab.key === 'export' && (!count || pairs.length < 3 || !affineStats.valid))}
+          onClick={() => goTo(tab.key)}
+        >
+          <span className="plan-tab-num">{tab.num}</span>
+          <span className="plan-tab-label"><TranslatedText text={tab.label} /></span>
+          {tab.badge}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="planning-editor-shell">
       {msgContextHolder}
       {modalContextHolder}
       <AppHeader
+        className="app-header--planning"
         tagline={t.planning.tagline}
         projectTitle={info.names.pre}
+        center={stepTabs}
         status={
           busy
             ? {label: t.planning.processingStatus, tone: 'processing'}
@@ -574,30 +607,6 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
         }
       />
 
-          <div className="plan-steps" role="tablist">
-            {(
-              [
-                {key: 'register', num: startedBlank ? '02' : '01', label: t.planning.tabRegistration, badge: registerBadge},
-                {key: 'targets', num: startedBlank ? '01' : '02', label: t.planning.tabTargets, badge: targetsBadge},
-                {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
-              ] as const
-            ).slice().sort((a, b) => a.num.localeCompare(b.num)).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.key}
-                className={`plan-tab-btn${activeTab === tab.key ? ' is-active' : ''}`}
-                disabled={busy || (tab.key === 'export' && (!count || pairs.length < 3 || !affineStats.valid))}
-                onClick={() => goTo(tab.key)}
-              >
-                <span className="plan-tab-num">{tab.num}</span>
-                <span className="plan-tab-label"><TranslatedText text={tab.label} /></span>
-                {tab.badge}
-              </button>
-            ))}
-          </div>
-
       <div className="plan-workspace">
         <section className="plan-stage">
           <div className="plan-guidance-bar">
@@ -616,31 +625,47 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           </div>
 
           <div className="plan-canvas-row">
-            {activeTab !== 'export' && (
-              <div role="toolbar" className="plan-tools" aria-label={t.planning.tabTargets}>
-                {[
-                  {label: t.planning.modeBrowse, icon: <MousePointer />, active: mode === 'browse', run: () => switchMode('browse')},
-                  ...(activeTab === 'register' ? [
-                    {label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')},
-                  ] : [
-                    {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
-                    {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
-                    {label: t.planning.deleteTarget, icon: <Trash2 />, disabled: selected < 0, run: () => deleteTarget(selected)},
-                    'sep' as const,
-                    {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
-                    {label: t.planning.redoEdit, icon: <Redo2 />, disabled: !history.future.length, run: () => undoRedo('redo')},
-                    {label: expanded ? t.planning.hideBoard : t.planning.showBoard, icon: <Columns2 />, active: expanded, run: () => setExpanded(!expanded)},
-                  ]),
-                ].map((tool, i) => tool === 'sep' ? (
-                  <div key={`sep-${i}`} className="plan-tools-sep" role="separator" />
-                ) : (
-                  <Tooltip key={tool.label} title={tool.label} placement="right">
-                    <button aria-label={tool.label} aria-pressed={tool.active} disabled={busy || tool.disabled}
-                      onClick={tool.run}>{tool.icon}</button>
-                  </Tooltip>
-                ))}
-              </div>
-            )}
+            <div role="toolbar" className="plan-tools" aria-label={t.planning.tabTargets}>
+              {[
+                {label: t.planning.modeBrowse, icon: <MousePointer />, active: mode === 'browse', run: () => switchMode('browse')},
+                ...(activeTab === 'register' ? [
+                  {label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')},
+                  'sep' as const,
+                  {
+                    label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
+                    icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
+                    active: splitLayout === 'stacked',
+                    run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
+                  },
+                ] : activeTab === 'targets' ? [
+                  {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
+                  {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
+                  {label: t.planning.deleteTarget, icon: <Trash2 />, disabled: selected < 0, run: () => deleteTarget(selected)},
+                  'sep' as const,
+                  {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
+                  {label: t.planning.redoEdit, icon: <Redo2 />, disabled: !history.future.length, run: () => undoRedo('redo')},
+                  {label: expanded ? t.planning.hideBoard : t.planning.showBoard, icon: <Columns2 />, active: expanded, run: () => setExpanded(!expanded)},
+                  ...(expanded ? [{
+                    label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
+                    icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
+                    active: splitLayout === 'stacked',
+                    run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
+                  }] : []),
+                ] : [
+                  'sep' as const,
+                  {label: t.planning.zoomIn, icon: <ZoomIn />, run: () => boardViewerRef.current?.zoomIn()},
+                  {label: t.planning.zoomOut, icon: <ZoomOut />, run: () => boardViewerRef.current?.zoomOut()},
+                  {label: t.planning.fitView, icon: <Maximize2 />, run: () => boardViewerRef.current?.fit()},
+                ]),
+              ].map((tool, i) => tool === 'sep' ? (
+                <div key={`sep-${i}`} className="plan-tools-sep" role="separator" />
+              ) : (
+                <Tooltip key={tool.label} title={tool.label} placement="right">
+                  <button aria-label={tool.label} aria-pressed={tool.active} disabled={busy || tool.disabled}
+                    onClick={tool.run}>{tool.icon}</button>
+                </Tooltip>
+              ))}
+            </div>
           <div className={`plan-viewports layout-${layout}`}>
             {rolesToRender.map((role) => {
               const isBoard = role === 'board';
@@ -812,7 +837,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   <div className="plan-action-row">
                     <Button
                       icon={<Sparkles size={14} />}
-                      type="primary"
+                      type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
                       disabled={busy}
                       onClick={() => runAutoAlign()}
                     >
@@ -820,8 +845,10 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     </Button>
                     <Button
                       icon={<Crosshair size={14} />}
+                      className={mode === 'anchors' ? 'plan-btn-active' : undefined}
+                      aria-pressed={mode === 'anchors'}
                       disabled={busy}
-                      onClick={() => switchMode('anchors')}
+                      onClick={() => switchMode(mode === 'anchors' ? 'browse' : 'anchors')}
                     >
                       <TranslatedText text={t.planning.modePair} />
                     </Button>
@@ -879,8 +906,10 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                               )}
                             </div>
                             <div className="plan-list-coords">
-                              <span>Pre: {formatPoint(pair[0], 1)}</span>
-                              <span>Plate: {formatPoint(pair[1], 1)}</span>
+                              <span>Pre</span>
+                              <code>{formatPoint(pair[0], 1)}</code>
+                              <span>Plate</span>
+                              <code>{formatPoint(pair[1], 1)}</code>
                             </div>
                           </div>
                           <div className="plan-list-row-actions">
@@ -931,21 +960,17 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <div className="plan-tab-pane">
                 {!info.names.mis && <Alert type="info" message={t.planning.pixelOnly} />}
                 <div className="plan-section-card">
-                  <Input size="small" maxLength={48} value={group} placeholder={t.planning.groupForNew}
-                    aria-label={t.planning.groupForNew} onChange={(e) => setGroup(e.target.value)} />
-                  <div className="plan-layers" aria-label={t.planning.layers}>
-                    <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
-                    <Checkbox disabled={!info.names.mis || !draft.diameter} checked={Boolean(draft.diameter) && showBeam}
-                      onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                  <div className="plan-field-row">
+                    <span><TranslatedText text={t.planning.groupForNew} /></span>
+                    <Input
+                      size="small"
+                      maxLength={48}
+                      value={group}
+                      placeholder={t.planning.targetGroup}
+                      aria-label={t.planning.groupForNew}
+                      onChange={(e) => setGroup(e.target.value)}
+                    />
                   </div>
-                  {regionControls}
-                </div>
-                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
-                {outside.length > 0 && (
-                  <Alert type="error" showIcon message={t.planning.targetsOutOfBounds} />
-                )}
-
-                <div className="plan-section-card">
                   <div className="plan-field-row">
                     <span><TranslatedText text={t.planning.beamDiameterLabel} /></span>
                     <InputNumber<number>
@@ -958,6 +983,20 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       onChange={(diameter) => change({diameter})}
                     />
                   </div>
+                  <hr className="plan-divider" />
+                  <div className="plan-layers" aria-label={t.planning.layers}>
+                    <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
+                    <Checkbox disabled={!info.names.mis || !draft.diameter} checked={Boolean(draft.diameter) && showBeam}
+                      onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                  </div>
+                  {regionControls}
+                </div>
+                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
+                {outside.length > 0 && (
+                  <Alert type="error" showIcon message={t.planning.targetsOutOfBounds} />
+                )}
+
+                <div className="plan-section-card plan-collapse-card">
                   <Collapse
                     ghost
                     size="small"
@@ -1173,7 +1212,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               info.names.mis ? (
                 <div className="plan-tab-pane">
                   <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
-                    locateTarget={locateTarget} busy={busy} change={change} downloadExport={downloadExport}
+                    locateTarget={locateTarget} onSetBeam={() => goTo('targets')} busy={busy} change={change} downloadExport={downloadExport}
                     regionControls={regionControls} canExportCsv={canExportCsv} canExportMis={canExportMis} />
                 </div>
               ) : <TemplateUpload busy={busy} onFile={attachTemplate} />

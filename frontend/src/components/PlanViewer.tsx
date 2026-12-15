@@ -94,7 +94,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     p: PlanPoint,
     label: string,
     color: string,
-    options?: {active?: boolean; ringColor?: string; showLabel?: boolean},
+    options?: {active?: boolean; ringColor?: string; showLabel?: boolean; labelBoxes?: Array<[number, number, number, number]>},
   ) => {
     const {x, y} = pixel(p);
     if (x < -48 || y < -48 || x > w + 48 || y > h + 48) return;
@@ -117,7 +117,26 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
 
     if (options?.showLabel !== false && label) {
-      drawLabel(ctx, label, x + radius + 4, y - radius + 1, '#ffffff');
+      let lx = x + radius + 4;
+      let ly = y - radius + 1;
+      if (options?.labelBoxes) {
+        const tw = ctx.measureText(label).width;
+        const th = 13;
+        const candidates: Array<[number, number]> = [
+          [x + radius + 4, y - radius + 1],
+          [x - radius - 4 - tw, y - radius + 1],
+          [x + radius + 4, y + radius + 10],
+          [x - radius - 4 - tw, y + radius + 10],
+        ];
+        const overlaps = (bx: number, by: number) =>
+          options.labelBoxes!.some(([ax0, ay0, ax1, ay1]) => bx < ax1 && bx + tw > ax0 && by - th < ay1 && by > ay0);
+        const picked = candidates.find(([cx, cy]) => !overlaps(cx, cy));
+        if (picked) {
+          [lx, ly] = picked;
+        }
+        options.labelBoxes.push([lx - 2, ly - th, lx + tw + 2, ly + 2]);
+      }
+      drawLabel(ctx, label, lx, ly, '#ffffff');
     }
   };
 
@@ -142,11 +161,15 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
   }
 
   // Landmarks
+  const anchorLabelBoxes: Array<[number, number, number, number]> = [];
   for (let i = 0; i < props.anchors.length; i += 1) {
     const p = props.anchors[i];
     if (!inBounds(p)) continue;
     const isEditing = props.editingAnchorIndex === i;
-    marker(p, `A${i + 1}`, isEditing ? '#ffd166' : '#369de5', {active: isEditing});
+    marker(p, `A${i + 1}`, isEditing ? '#ffd166' : '#369de5', {
+      active: isEditing,
+      labelBoxes: anchorLabelBoxes,
+    });
   }
 
   // Targets + footprints + export polygons with culling & label decluttering

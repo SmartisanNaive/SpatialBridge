@@ -48,7 +48,6 @@ import {
 } from 'lucide-react';
 import {projectName, selectInitialViewport} from '../flow';
 import {AppHeader} from './AppHeader';
-import GlassSurface from './GlassSurface';
 import './Workbench.css';
 import type {
   ActivityTab,
@@ -1352,49 +1351,19 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                     reducedMotion={reducedMotion}
                   />
                   <motion.div className="canvas-toolbar" role="toolbar" aria-label="canvas-toolbar">
-                    <GlassSurface
-                      width="max-content"
-                      height="auto"
-                      borderRadius={24}
-                      borderWidth={0.07}
-                      brightness={50}
-                      opacity={0.93}
-                      blur={11}
-                      displace={0.5}
-                      backgroundOpacity={0.1}
-                      saturation={1}
-                      distortionScale={-180}
-                      redOffset={0}
-                      greenOffset={10}
-                      blueOffset={20}
-                      refraction={true}
-                      className="canvas-toolbar-glass"
-                    >
+                    <div className="canvas-toolbar-surface">
                       <ToolButton icon={<ZoomInOutlined />} label={t.workbench.zoomIn} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-in')} shortcut="+" />
                       <ToolButton icon={<ZoomOutOutlined />} label={t.workbench.zoomOut} onClick={() => dispatchCanvasEvent('spatialbridge-zoom-out')} shortcut="−" />
                       <ToolButton icon={<CompressOutlined />} label={t.workbench.fit} onClick={() => dispatchCanvasEvent('spatialbridge-fit')} shortcut="H" />
                       <ToolButton icon={<AimOutlined />} label={selectedSpot ? t.workbench.focusSpot : t.workbench.locateArea} onClick={() => dispatchCanvasEvent('spatialbridge-locate')} shortcut="L" />
-                    </GlassSurface>
+                    </div>
                   </motion.div>
                   {((showPits && maldiAvailable) || (showGrid && gridPoints.length > 0)) && (
                     <div className="canvas-legend">
-                      <GlassSurface
-                        width="max-content"
-                        height="auto"
-                        borderRadius={12}
-                        borderWidth={0.07}
-                        brightness={50}
-                        opacity={0.93}
-                        blur={11}
-                        displace={0.5}
-                        backgroundOpacity={0.12}
-                        saturation={1}
-                        distortionScale={-120}
-                        className="canvas-legend-glass"
-                      >
+                      <div className="canvas-legend-surface">
                         {showPits && maldiAvailable && <span className="legend-item"><i className="legend-line legend-confirmed" /><TranslatedText text={t.workbench.legendDetected} /></span>}
                         {showGrid && gridPoints.length > 0 && <span className="legend-item"><i className="legend-line legend-candidate" /><TranslatedText text={t.workbench.legendGrid} /></span>}
-                      </GlassSurface>
+                      </div>
                     </div>
                   )}
                 </div>

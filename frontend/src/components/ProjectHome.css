@@ -125,15 +125,12 @@
 }
 
 .home-lens-card .home-empty-icon {
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  background: var(--green-soft);
+  margin-bottom: 10px;
   color: var(--green);
-  font-size: 20px;
+  font-size: 22px;
+  line-height: 1;
 }
 
 .home-lens-card .home-empty strong {

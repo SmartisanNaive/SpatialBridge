@@ -10,6 +10,7 @@
 }
 
 .workspace-home h1 {
+/* deslop-ignore-next-line 07 */
   font: 500 clamp(32px, 4vw, 46px)/1.26 var(--font-serif);
   margin: 0 0 30px;
 }
@@ -50,10 +51,7 @@
 }
 
 .workspace-phase svg {
-  box-sizing: content-box;
-  padding: 10px;
-  background: color-mix(in srgb, var(--tone) 9%, white);
-  border-radius: 12px;
+  flex: 0 0 auto;
 }
 
 .workspace-choice h2 { margin: 30px 0 10px; font-size: 26px; line-height: 1.3; }

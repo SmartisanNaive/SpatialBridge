@@ -9,9 +9,10 @@ interface Props {
   outside: number[];
   selected: number;
   locate: (index: number) => void;
+  onSetBeam?: () => void;
 }
 
-export function AcquisitionReview({plan, data, outside, selected, locate}: Props) {
+export function AcquisitionReview({plan, data, outside, selected, locate, onSetBeam}: Props) {
   const {t: {planning: text}} = useI18n();
   const target = plan.targets[selected];
   const count = plan.targets.filter((row) => row.enabled).length;
@@ -22,7 +23,7 @@ export function AcquisitionReview({plan, data, outside, selected, locate}: Props
   ];
   return (
     <>
-      <strong>{text.enabledCount} · {count} / {plan.targets.length}</strong>
+      <h3 className="plan-card-title">{text.enabledCount} · {count} / {plan.targets.length}</h3>
       {!data ? <Spin size="small" /> : checks.map(({label, indices, hint}) => (
         <div key={label} className="plan-check-result">
           <span>{label}</span>
@@ -30,6 +31,10 @@ export function AcquisitionReview({plan, data, outside, selected, locate}: Props
             <Button size="small" danger onClick={() => locate(indices[(indices.indexOf(selected) + 1) % indices.length])}>
               {indices.length} · {text.locateTarget} →
             </Button>
+          ) : hint && onSetBeam ? (
+            <button type="button" className="plan-inline-link-btn" onClick={onSetBeam}>
+              {hint} →
+            </button>
           ) : (
             <b title={hint} className={hint ? 'plan-muted-val' : undefined}>
               {indices !== undefined ? indices.length : (hint ?? '—')}

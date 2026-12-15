@@ -18,11 +18,12 @@ interface Props {
   regionControls?: ReactNode;
   change: (patch: Partial<TargetPlan>) => void;
   locateTarget: (index: number) => void;
+  onSetBeam?: () => void;
   downloadExport: (kind: 'csv' | 'mis' | 'py') => void;
 }
 
 export function SequenceOutput({info, draft, data, selected, outside, busy, canExportCsv, canExportMis,
-  regionControls, change, locateTarget, downloadExport}: Props) {
+  regionControls, change, locateTarget, onSetBeam, downloadExport}: Props) {
   const {t} = useI18n();
   const {raster} = draft;
   const [prefixInput, setPrefixInput] = useState(draft.prefix);
@@ -42,6 +43,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
     () => isBoardFilenameMismatch(info.image, info.names.board),
     [info.image, info.names.board],
   );
+  const methodDisplay = info.method ? info.method.split(/[\\/]/).pop() || info.method : '';
   const updateRasterAxis = (axis: 0 | 1, value: number | null) => {
     const next: [number | null, number | null] = [...rasterDraft] as [number | null, number | null];
     next[axis] = value;
@@ -64,7 +66,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
   return (
     <>
       <div className="plan-section-card">
-        <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} />
+        <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} onSetBeam={onSetBeam} />
         <hr className="plan-divider" />
         <div className="plan-kv-grid">
           <span>{t.planning.imageFileLabel}</span>
@@ -72,7 +74,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           <span>{t.planning.boardTitle}</span>
           <code title={info.names.board}>{info.names.board}</code>
           <span>{t.planning.methodLabel}</span>
-          <code title={info.method ?? ''}>{info.method || t.planning.methodMissing}</code>
+          <code title={info.method ?? ''}>{methodDisplay || t.planning.methodMissing}</code>
         </div>
 
         {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
@@ -88,7 +90,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
       </div>
 
       <div className="plan-section-card">
-        <h3>{t.planning.generateTitle}</h3>
+        <h3 className="plan-card-title">{t.planning.generateTitle}</h3>
         <div className="plan-field-row">
           <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
           <Input
@@ -149,7 +151,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           </div>
         </div>
 
-        {draft.side === null && raster && !rasterPartial && (
+        {!regionControls && draft.side === null && raster && !rasterPartial && (
           <p className="plan-export-note">{t.planning.rasterFootprint(raster[0], raster[1])}</p>
         )}
         {rasterPartial && (

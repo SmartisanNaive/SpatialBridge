@@ -116,6 +116,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* deslop-ignore-next-line 07 */
   font-family: var(--font-serif);
   font-size: 13px;
   font-weight: 400;
@@ -299,6 +300,23 @@
   background: #2d6a5b;
 }
 
+@media (max-width: 1120px) {
+  .app-header--planning {
+    --app-header-height: 98px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 54px 40px;
+    row-gap: 2px;
+    column-gap: 10px;
+    padding: 0 16px 4px;
+  }
+
+  .app-header--planning .app-header__center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: center;
+  }
+}
+
 /* Responsive behavior */
 @media (max-width: 1320px) {
   .app-header--workbench {
@@ -373,6 +391,17 @@
   .app-header--workbench .app-header__actions .ant-btn:not(.ant-btn-primary),
   .app-header--workbench .app-header__divider,
   .app-header--workbench .app-header__lang {
+    display: none;
+  }
+
+  .app-header--planning {
+    --app-header-height: 92px;
+    grid-template-rows: 50px 38px;
+    padding: 0 10px 4px;
+  }
+
+  .app-header--planning .app-brand__name,
+  .app-header--planning .app-breadcrumb__slash {
     display: none;
   }
 }

@@ -184,17 +184,6 @@
   flex: 1;
 }
 
-.plan-history-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  border-radius: 7px;
-  background: var(--green-soft);
-  color: var(--green);
-}
-
 .plan-history-copy {
   min-width: 0;
   display: flex;
@@ -541,18 +530,20 @@
 }
 
 .plan-steps {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 7px 12px;
-  background: #edf4f1;
-  border-block: 1px solid #d8e4de;
+  gap: 4px;
+  padding: 3px;
+  background: #eff5f2;
+  border: 1px solid #d8e4de;
+  border-radius: 9px;
 }
 
 .plan-steps .plan-tab-btn {
-  padding: 0 20px;
-  font-weight: 600;
+  height: 28px;
+  padding: 0 12px;
+  font-weight: 580;
 }
 
 .plan-tab-btn:disabled {
@@ -600,10 +591,16 @@
 }
 
 .plan-layers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+
+.plan-layers .ant-checkbox-wrapper {
+  margin-inline-start: 0;
+  white-space: nowrap;
   font-size: 12px;
 }
 
@@ -614,6 +611,36 @@
   flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
+}
+
+.plan-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f3d34;
+}
+
+.plan-inline-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.plan-inline-link-btn:hover {
+  text-decoration: underline;
+}
+
+.plan-btn-active,
+.plan-btn-active:hover,
+.plan-btn-active:focus {
+  color: #164438 !important;
+  background: #e8f5ef !important;
+  border-color: #5ca289 !important;
+  font-weight: 600;
 }
 
 .plan-divider {
@@ -720,14 +747,39 @@
   gap: 10px;
 }
 
+.plan-tab-pane .ant-alert {
+  padding: 7px 10px;
+}
+
+.plan-tab-pane .ant-alert-message {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .plan-section-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 9px;
+  padding: 11px 12px;
   border-radius: 9px;
   background: #ffffff;
   border: 1px solid #dce6e1;
+}
+
+.plan-collapse-card {
+  padding: 4px 12px;
+}
+
+.plan-collapse-card .ant-collapse-header {
+  padding: 6px 0 !important;
+  align-items: center !important;
+  font-size: 12px;
+  font-weight: 560;
+  color: #2c4a40;
+}
+
+.plan-collapse-card .ant-collapse-content-box {
+  padding: 4px 0 8px !important;
 }
 
 .plan-action-row {
@@ -790,7 +842,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid #e1eae5;
@@ -850,12 +902,20 @@
 }
 
 .plan-list-coords {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 1px;
+  align-items: baseline;
   font-size: 11px;
   color: #60756c;
+}
+
+.plan-list-coords code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: #364d44;
 }
 
 .plan-target-coords {
@@ -880,19 +940,24 @@
   color: #3a5249;
 }
 
-.plan-field-row .ant-input,
-.plan-field-row .ant-input-number {
-  width: 120px;
+.plan-field-row > .ant-input,
+.plan-field-row > .ant-input-number {
+  width: 148px;
+  flex: 0 0 148px;
 }
 
 .plan-raster-inputs {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  width: 148px;
+  flex: 0 0 148px;
 }
 
 .plan-raster-inputs .ant-input-number {
-  width: 68px;
+  flex: 1;
+  min-width: 0;
+  width: auto;
 }
 
 .plan-raster-sep {
@@ -991,6 +1056,13 @@
   line-height: 1.5;
 }
 
+@media (max-width: 1023px) {
+  .plan-viewports.layout-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
   .planning-editor-shell {
     height: auto;
@@ -1013,8 +1085,8 @@
     border-top: 1px solid var(--line);
   }
 
-  .plan-steps { gap: 2px; padding: 6px 2px; }
-  .plan-steps .plan-tab-btn { padding: 0 5px; height: auto; min-height: 36px; }
+  .plan-steps { gap: 2px; padding: 2px; }
+  .plan-steps .plan-tab-btn { padding: 0 7px; height: 28px; }
   .plan-steps .ant-tag, .plan-steps .plan-tab-num, .plan-viewport-dims { display: none; }
   .plan-sidebar-body { flex: auto; }
   .plan-stage-footer { flex-wrap: wrap; }
