@@ -68,7 +68,7 @@ export function WorkbenchReportView({
       {mapping?.registration_review && (
         <div className="report-review-action">
           <Button size="small" block onClick={onReviewRegistration}>
-            {t.registrationReview.open}
+            <TranslatedText text={t.registrationReview.open} />
           </Button>
         </div>
       )}
@@ -101,7 +101,7 @@ export function WorkbenchReportView({
         items={[
           {
             key: 'data',
-            label: t.workbench.regParamsTab,
+            label: <TranslatedText text={t.workbench.regParamsTab} />,
             children: (
               <div className="report-detail-grid">
                 <div>
@@ -138,7 +138,7 @@ export function WorkbenchReportView({
           },
           {
             key: 'validation',
-            label: t.workbench.validationTab,
+            label: <TranslatedText text={t.workbench.validationTab} />,
             children: (
               <div className="report-previews">
                 {artifact && (

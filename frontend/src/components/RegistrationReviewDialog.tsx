@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {Alert, Button, Modal, Radio, Space} from 'antd';
 import {apiFetch, errorText} from '../api';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import type {Project, RegistrationReview} from '../types';
 import {needsRegistrationReview, registrationPreviewPath, registrationReviewSessionKey, RegistrationChoiceError, submitRegistrationChoice} from '../registrationReview';
 import {InfoHint} from './InfoHint';
@@ -78,7 +78,7 @@ export function RegistrationReviewDialog({projectId, review, openRequest, onUpda
   };
 
   return <Modal
-    title={<span className="registration-review-title"><span>{text.title}</span><InfoHint content={text.evidence} label={text.infoLabel} placement="bottomLeft" /></span>}
+    title={<span className="registration-review-title"><span><TranslatedText text={text.title} /></span><InfoHint content={text.evidence} label={text.infoLabel} placement="bottomLeft" /></span>}
     open={open}
     width={1060}
     onCancel={() => { if (!busyRef.current) setOpen(false); }}
@@ -86,20 +86,20 @@ export function RegistrationReviewDialog({projectId, review, openRequest, onUpda
     maskClosable={!busy}
     keyboard={!busy}
     footer={<Space wrap>
-      <Button disabled={busy} onClick={() => setOpen(false)}>{text.later}</Button>
-      {stale && <Button loading={busy} onClick={() => void run(true)}>{text.reload}</Button>}
-      <Button type="primary" loading={busy} disabled={stale || !selected || selected === review.selected_id || !review.candidates.some((candidate) => candidate.id === selected)} onClick={() => void run(false)}>{text.confirm}</Button>
+      <Button disabled={busy} onClick={() => setOpen(false)}><TranslatedText text={text.later} /></Button>
+      {stale && <Button loading={busy} onClick={() => void run(true)}><TranslatedText text={text.reload} /></Button>}
+      <Button type="primary" loading={busy} disabled={stale || !selected || selected === review.selected_id || !review.candidates.some((candidate) => candidate.id === selected)} onClick={() => void run(false)}><TranslatedText text={text.confirm} /></Button>
     </Space>}
   >
     <div className="registration-review-header-row">
-      <p className="registration-review-guidance">{reviewGuidance(review, text)}</p>
+      <p className="registration-review-guidance"><TranslatedText text={reviewGuidance(review, text)} /></p>
       <div className="registration-review-legend">
-        <span><i className="legend-swatch legend-swatch--boundary" aria-hidden="true" />{text.legendBoundary}</span>
-        <span><i className="legend-swatch legend-swatch--spot" aria-hidden="true" />{text.legendSpots}</span>
+        <span><i className="legend-swatch legend-swatch--boundary" aria-hidden="true" /><TranslatedText text={text.legendBoundary} /></span>
+        <span><i className="legend-swatch legend-swatch--spot" aria-hidden="true" /><TranslatedText text={text.legendSpots} /></span>
       </div>
     </div>
-    {review.truncated && <Alert type="warning" showIcon message={text.truncated} />}
-    {review.candidates.length === 0 && <Alert type="info" showIcon message={text.empty} />}
+    {review.truncated && <Alert type="warning" showIcon message={<TranslatedText text={text.truncated} />} />}
+    {review.candidates.length === 0 && <Alert type="info" showIcon message={<TranslatedText text={text.empty} />} />}
     <Radio.Group value={selected} disabled={busy || stale} onChange={(event) => { setSelected(event.target.value); setError(undefined); }} className="registration-review-candidates">
       {review.candidates.map((candidate, index) => <div
         className={`registration-review-candidate${selected === candidate.id ? ' is-selected' : ''}`}
@@ -107,11 +107,11 @@ export function RegistrationReviewDialog({projectId, review, openRequest, onUpda
         onClick={() => { if (!busy && !stale) { setSelected(candidate.id); setError(undefined); } }}
       >
         <div className="registration-review-candidate-head">
-          <Radio value={candidate.id}>{text.candidate(index + 1)}</Radio>
+          <Radio value={candidate.id}><TranslatedText text={text.candidate(index + 1)} /></Radio>
           <div className="registration-review-details">
-            <span>{text.signs(...candidate.signs)}</span>
-            <span>{text.offset(...candidate.offset)}</span>
-            <span>{text.overlap((candidate.overlap_fraction * 100).toFixed(1))}</span>
+            <span><TranslatedText text={text.signs(...candidate.signs)} /></span>
+            <span><TranslatedText text={text.offset(...candidate.offset)} /></span>
+            <span><TranslatedText text={text.overlap((candidate.overlap_fraction * 100).toFixed(1))} /></span>
           </div>
         </div>
         <a href={registrationPreviewPath(projectId, candidate.preview)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
@@ -119,8 +119,8 @@ export function RegistrationReviewDialog({projectId, review, openRequest, onUpda
         </a>
       </div>)}
     </Radio.Group>
-    {busy && <Alert type="info" showIcon message={text.saving} />}
-    {stale && <Alert type="warning" showIcon message={text.stale} />}
+    {busy && <Alert type="info" showIcon message={<TranslatedText text={text.saving} />} />}
+    {stale && <Alert type="warning" showIcon message={<TranslatedText text={text.stale} />} />}
     {error !== undefined && !stale && <Alert type="error" showIcon message={errorText(error, language)} />}
   </Modal>;
 }

@@ -69,15 +69,15 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         <AcquisitionReview plan={draft} data={data} selected={selected} outside={outside} locate={locateTarget} onSetBeam={onSetBeam} />
         <hr className="plan-divider" />
         <div className="plan-kv-grid">
-          <span>{t.planning.imageFileLabel}</span>
+          <span><TranslatedText text={t.planning.imageFileLabel} /></span>
           <code title={info.image}>{info.image}</code>
-          <span>{t.planning.boardTitle}</span>
+          <span><TranslatedText text={t.planning.boardTitle} /></span>
           <code title={info.names.board}>{info.names.board}</code>
-          <span>{t.planning.methodLabel}</span>
-          <code title={info.method ?? ''}>{methodDisplay || t.planning.methodMissing}</code>
+          <span><TranslatedText text={t.planning.methodLabel} /></span>
+          <code title={info.method ?? ''}>{methodDisplay || <TranslatedText text={t.planning.methodMissing} />}</code>
         </div>
 
-        {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
+        {mismatch && <Alert type="warning" showIcon message={<TranslatedText text={t.planning.filenameMismatch} />} />}
 
         <Button
           block
@@ -90,7 +90,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
       </div>
 
       <div className="plan-section-card">
-        <h3 className="plan-card-title">{t.planning.generateTitle}</h3>
+        <h3 className="plan-card-title"><TranslatedText text={t.planning.generateTitle} /></h3>
         <div className="plan-field-row">
           <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
           <Input
@@ -152,10 +152,10 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         </div>
 
         {!regionControls && draft.side === null && raster && !rasterPartial && (
-          <p className="plan-export-note">{t.planning.rasterFootprint(raster[0], raster[1])}</p>
+          <p className="plan-export-note"><TranslatedText text={t.planning.rasterFootprint(raster[0], raster[1])} /></p>
         )}
         {rasterPartial && (
-          <Alert type="info" showIcon message={t.planning.rasterIncomplete} />
+          <Alert type="info" showIcon message={<TranslatedText text={t.planning.rasterIncomplete} />} />
         )}
 
         {regionControls}
@@ -171,7 +171,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         )}
 
         {(draft.side || raster) && draft.targets.length > 0 && data && !data.regionsValid && (
-          <Alert type="warning" showIcon message={t.planning.regionsInvalidWarning} />
+          <Alert type="warning" showIcon message={<TranslatedText text={t.planning.regionsInvalidWarning} />} />
         )}
 
         <p className="plan-export-note">
@@ -179,12 +179,12 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         </p>
 
         <details className="sequence-replay">
-          <summary>{t.planning.replay}</summary>
+          <summary><TranslatedText text={t.planning.replay} /></summary>
           <Button block icon={<Download size={15} />} disabled={busy || !canExportMis}
             onClick={() => downloadExport('py')}>
-            {t.planning.downloadPython}
+            <TranslatedText text={t.planning.downloadPython} />
           </Button>
-          <p className="plan-export-note">{t.planning.scriptHelp}</p>
+          <p className="plan-export-note"><TranslatedText text={t.planning.scriptHelp} /></p>
           <code className="sequence-command">uv run generate.py template.mis output.mis</code>
         </details>
       </div>

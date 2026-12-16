@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons';
 import {AppHeader} from './AppHeader';
 import HistoryProjects from './HistoryProjects';
+import LetterGlitch from './LetterGlitch';
 import {InfoHint} from './InfoHint';
 import StatusMark, {type MarkStatus} from './StatusMark';
 import {localizeBackendStage, projectName, projectStatusLabel} from '../flow';
@@ -644,6 +645,7 @@ export function ProjectHome({
 
   return (
     <Layout className="app project-home-app">
+      <LetterGlitch />
       <AppHeader
         sticky
         onHome={busy || uploading ? undefined : () => {window.location.hash = '#/';}}
@@ -725,8 +727,8 @@ export function ProjectHome({
                                 }
                               }}
                               options={[
-                                {value: 'auto', label: t.home.tiffChannelModeAuto},
-                                {value: 'fixed', label: t.home.tiffChannelModeFixed},
+                                {value: 'auto', label: <TranslatedText text={t.home.tiffChannelModeAuto} />},
+                                {value: 'fixed', label: <TranslatedText text={t.home.tiffChannelModeFixed} />},
                               ]}
                             />
                             {channelMode === 'fixed' ? (

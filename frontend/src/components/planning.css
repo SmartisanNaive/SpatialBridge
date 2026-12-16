@@ -1,11 +1,15 @@
 /* Pre-MALDI Planning Start Page */
 .planning-page {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   background: #f4f6f8;
   color: var(--ink);
 }
 
 .plan-home {
+  position: relative;
+  z-index: 1;
   width: min(1080px, calc(100% - 48px));
   margin: 6vh auto;
   padding-bottom: 40px;

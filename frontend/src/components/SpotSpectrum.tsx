@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Alert, Button, InputNumber, Space, Spin, Table} from 'antd';
 import {apiFetch, errorText} from '../api';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import {detectTopPeaks, formatMz, formatPeakIntensity} from '../spectrumUtils';
 import {SpectrumPlot} from './SpectrumPlot';
 
@@ -71,21 +71,21 @@ export function SpotSpectrum({
   return (
     <div className="inspector-section spot-spectrum" data-spot-id={spotId}>
       <div className="inspector-section-head">
-        <div className="inspector-label">{text('该点质谱', 'Spot mass spectrum')}</div>
-        {data && <span className="inspector-meta">{data.mz.length.toLocaleString()} {text('峰', 'peaks')}</span>}
+        <div className="inspector-label"><TranslatedText text={text('该点质谱', 'Spot mass spectrum')} /></div>
+        {data && <span className="inspector-meta">{data.mz.length.toLocaleString()} <TranslatedText text={text('峰', 'peaks')} /></span>}
       </div>
 
       {state.loading && (
         <Space role="status">
           <Spin size="small" />
-          <span className="text-xs text-muted-foreground">{text('读取该点完整光谱…', 'Reading full spot spectrum…')}</span>
+          <span className="text-xs text-muted-foreground"><TranslatedText text={text('读取该点完整光谱…', 'Reading full spot spectrum…')} /></span>
         </Space>
       )}
 
       {state.error != null && (
         <div className="flex flex-col gap-2">
-          <Alert type="warning" showIcon message={text('该点光谱暂不可用', 'Spot spectrum unavailable')} description={errorText(state.error, language)} />
-          <Button size="small" onClick={onOpenData}>{text('检查或关联完整 SBD', 'Check or attach full SBD')}</Button>
+          <Alert type="warning" showIcon message={<TranslatedText text={text('该点光谱暂不可用', 'Spot spectrum unavailable')} />} description={errorText(state.error, language)} />
+          <Button size="small" onClick={onOpenData}><TranslatedText text={text('检查或关联完整 SBD', 'Check or attach full SBD')} /></Button>
         </div>
       )}
 
@@ -107,7 +107,7 @@ export function SpotSpectrum({
 
           {topPeaks.length > 0 && (
             <div className="spot-peaks-row">
-              <span className="spot-peaks-label">{text('主峰:', 'Peaks:')}</span>
+              <span className="spot-peaks-label"><TranslatedText text={text('主峰:', 'Peaks:')} /></span>
               {topPeaks.map((pk) => {
                 const isSelected = selectedPeak !== null && Math.abs(selectedPeak.mz - pk.mz) < 1e-4;
                 return (
@@ -137,7 +137,7 @@ export function SpotSpectrum({
             <div className="inspector-value is-selected spot-selected-peak" role="status" aria-live="polite">
               <span>m/z {formatMz(selectedPeak.mz, 5)}</span>
               <span className="spot-selected-peak-right">
-                <strong>{text('强度', 'Intensity')}: {formatPeakIntensity(selectedPeak.intensity)}</strong>
+                <strong><TranslatedText text={text('强度', 'Intensity')} />: {formatPeakIntensity(selectedPeak.intensity)}</strong>
                 <button
                   type="button"
                   className="spot-peak-clear"
@@ -153,12 +153,12 @@ export function SpotSpectrum({
 
           <div className="flex items-center justify-between gap-2">
             <Button size="small" onClick={() => setShowTable((v) => !v)}>
-              {showTable ? text('收起峰值检索', 'Hide peak search') : text('检索峰值', 'Search peaks')}
+              <TranslatedText text={showTable ? text('收起峰值检索', 'Hide peak search') : text('检索峰值', 'Search peaks')} />
             </Button>
             <div className="flex items-center gap-1">
-              <Button size="small" onClick={exportCsv}>{text('导出 CSV', 'CSV')}</Button>
+              <Button size="small" onClick={exportCsv}><TranslatedText text={text('导出 CSV', 'CSV')} /></Button>
               <Button size="small" type="link" disabled={state.loading} onClick={() => setRevision((v) => v + 1)}>
-                {text('刷新', 'Reload')}
+                <TranslatedText text={text('刷新', 'Reload')} />
               </Button>
             </div>
           </div>
@@ -188,11 +188,11 @@ export function SpotSpectrum({
                   style={{flex: '1 1 140px', minWidth: 0}}
                 />
                 <Button size="small" disabled={searchMz === null} onClick={() => setSearchMz(null)}>
-                  {text('清除', 'Clear')}
+                  <TranslatedText text={text('清除', 'Clear')} />
                 </Button>
               </div>
               <span className="inspector-meta" role="status" aria-live="polite">
-                {text('匹配', 'Matches')}: {tableRows.length.toLocaleString()} / {data.mz.length.toLocaleString()}
+                <TranslatedText text={text('匹配', 'Matches')} />: {tableRows.length.toLocaleString()} / {data.mz.length.toLocaleString()}
               </span>
               <Table
                 size="small"

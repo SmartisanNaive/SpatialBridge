@@ -1,9 +1,13 @@
 .workspace-home {
+  position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   background: var(--panel);
 }
 
 .workspace-home main {
+  position: relative;
+  z-index: 1;
   width: min(924px, calc(100% - 40px));
   margin: auto;
   padding-block: clamp(48px, 12vh, 134px) 48px;

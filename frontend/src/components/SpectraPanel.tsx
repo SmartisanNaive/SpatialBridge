@@ -9,7 +9,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import {apiFetch, errorText} from '../api';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import type {IonExtractionResult} from '../ionHeatmap';
 import {countBinsInRange, detectTopPeaks, formatMz, rangeToIonTarget} from '../spectrumUtils';
 import ScrubField from './ScrubField';
@@ -242,23 +242,23 @@ export function SpectraPanel({
       <div className="spectra-top-bar">
         <div className="spectra-meta-text">
           {info?.available
-            ? [
+            ? <TranslatedText text={[
                 info.filename,
                 info.spot_count != null ? `${info.spot_count.toLocaleString()} ${text('个点', 'spots')}` : null,
                 info.mz_min != null && info.mz_max != null ? `${info.mz_min.toFixed(0)}–${info.mz_max.toFixed(0)} m/z` : null,
               ]
                 .filter(Boolean)
-                .join(' · ')
-            : text('未关联完整 SBD 文件', 'Full SBD file not linked')}
+                .join(' · ')} />
+            : <TranslatedText text={text('未关联完整 SBD 文件', 'Full SBD file not linked')} />}
         </div>
         <div className="spectra-tab-extra">
           {info?.available && !showSourceEditor && (
             <Button size="small" type="text" icon={<FolderOpenOutlined />} onClick={() => setEditingSource(true)}>
-              {text('更换 SBD', 'Change SBD')}
+              <TranslatedText text={text('更换 SBD', 'Change SBD')} />
             </Button>
           )}
           <Button size="small" icon={<ReloadOutlined />} disabled={summary.loading || attachment.loading} onClick={() => setSourceVersion((v) => v + 1)}>
-            {text('刷新', 'Refresh')}
+            <TranslatedText text={text('刷新', 'Refresh')} />
           </Button>
         </div>
       </div>
@@ -271,8 +271,8 @@ export function SpectraPanel({
             <Alert
               type="warning"
               showIcon
-              message={text('需要关联完整 SBD 文件', 'Full SBD file required')}
-              description={info?.reason ? errorText(info.reason, language) : text('请填写后端机器上完整 .sbd 文件的绝对路径。', 'Enter the absolute path to the full .sbd file on the server.')}
+              message={<TranslatedText text={text('需要关联完整 SBD 文件', 'Full SBD file required')} />}
+              description={<TranslatedText text={info?.reason ? errorText(info.reason, language) : text('请填写后端机器上完整 .sbd 文件的绝对路径。', 'Enter the absolute path to the full .sbd file on the server.')} />}
             />
           )}
           <Input
@@ -302,11 +302,11 @@ export function SpectraPanel({
                 }
               }}
             >
-              {needsSource ? text('验证并使用', 'Verify & Use') : text('验证并更换', 'Validate & Replace')}
+              <TranslatedText text={needsSource ? text('验证并使用', 'Verify & Use') : text('验证并更换', 'Validate & Replace')} />
             </Button>
             {!needsSource && (
               <Button size="small" disabled={attachment.loading} onClick={() => { setEditingSource(false); setPath(''); }}>
-                {text('取消', 'Cancel')}
+                <TranslatedText text={text('取消', 'Cancel')} />
               </Button>
             )}
           </Space>
@@ -317,9 +317,9 @@ export function SpectraPanel({
       <section className="spectra-section is-first">
         <div className="spectra-panel-toolbar">
           <div>
-            <div className="spectra-section-title">{text('平均光谱波峰图', 'Mean Spectrum Peak Explorer')}</div>
+            <div className="spectra-section-title"><TranslatedText text={text('平均光谱波峰图', 'Mean Spectrum Peak Explorer')} /></div>
             <div className="spectra-section-desc">
-              {text('点击峰值或框选 m/z 区间加入提取通道，支持最多 32 个通道并导出全点位 CSV', 'Click peaks or brush m/z ranges to add extraction targets (up to 32 channels)')}
+              <TranslatedText text={text('点击峰值或框选 m/z 区间加入提取通道，支持最多 32 个通道并导出全点位 CSV', 'Click peaks or brush m/z ranges to add extraction targets (up to 32 channels)')} />
             </div>
           </div>
           <Segmented
@@ -327,8 +327,8 @@ export function SpectraPanel({
             value={plotMode}
             onChange={(v) => setPlotMode(v as SpectrumInteractionMode)}
             options={[
-              {value: 'peak', label: text('点选峰', 'Peak')},
-              {value: 'range', label: text('框选区间', 'Range')},
+              {value: 'peak', label: <TranslatedText text={text('点选峰', 'Peak')} />},
+              {value: 'range', label: <TranslatedText text={text('框选区间', 'Range')} />},
             ]}
           />
         </div>
@@ -368,7 +368,7 @@ export function SpectraPanel({
           <div className="spectra-plot-footer">
             {topMeanPeaks.length > 0 && (
               <div className="spectra-peaks-list">
-                <span className="spectra-peaks-label">{text('快速加峰:', 'Quick add:')}</span>
+                <span className="spectra-peaks-label"><TranslatedText text={text('快速加峰:', 'Quick add:')} /></span>
                 {topMeanPeaks.map((pk) => (
                   <button key={pk.index} type="button" className="spectrum-peak-chip" onClick={() => addPeakTarget(pk.mz)}>
                     + {formatMz(pk.mz, 4)}
@@ -384,7 +384,7 @@ export function SpectraPanel({
                 style={{paddingInline: 0, height: 'auto'}}
                 onClick={() => downloadCsv('mean-spectrum.csv', [['mz', 'intensity'], ...mean.data!.mz.map((mz, i) => [mz, mean.data!.intensities[i]])])}
               >
-                {text('导出当前平均光谱 CSV', 'Export mean spectrum CSV')}
+                <TranslatedText text={text('导出当前平均光谱 CSV', 'Export mean spectrum CSV')} />
               </Button>
             )}
           </div>
@@ -394,14 +394,14 @@ export function SpectraPanel({
       <section className="spectra-section">
         <div className="spectra-panel-toolbar">
           <div>
-            <div className="spectra-section-title">{text('目标离子通道与参数', 'Target Channels & Extraction')}</div>
+            <div className="spectra-section-title"><TranslatedText text={text('目标离子通道与参数', 'Target Channels & Extraction')} /></div>
             <div className="spectra-section-desc">
-              {text('支持单峰容差或框选区间，按归一化因子与区域提取后可一键叠加到显微画布。', 'Extract raw or normalized intensities across regions and overlay onto the microscopy canvas.')}
+              <TranslatedText text={text('支持单峰容差或框选区间，按归一化因子与区域提取后可一键叠加到显微画布。', 'Extract raw or normalized intensities across regions and overlay onto the microscopy canvas.')} />
             </div>
           </div>
           {targets.length > 1 && (
             <Button size="small" type="link" style={{paddingInline: 0, height: 'auto'}} onClick={() => setTargets([])}>
-              {text('清空通道', 'Clear')}
+              <TranslatedText text={text('清空通道', 'Clear')} />
             </Button>
           )}
         </div>
@@ -450,28 +450,28 @@ export function SpectraPanel({
           />
           <Select size="small" style={{width: 68}} value={unit} onChange={setUnit} options={[{value: 'ppm', label: 'ppm'}, {value: 'Da', label: 'Da'}]} />
           <Button size="small" icon={<PlusOutlined />} onClick={addManualTargets}>
-            {text('加入通道', 'Add')}
+            <TranslatedText text={text('加入通道', 'Add')} />
           </Button>
         </div>
 
         <div className="spectra-target-grid">
           <div className="spectra-field">
-            <span className="spectra-field-label">{text('窗口内聚合', 'Aggregation')}</span>
+            <span className="spectra-field-label"><TranslatedText text={text('窗口内聚合', 'Aggregation')} /></span>
             <Select size="small" value={aggregation} onChange={setAggregation} options={[{value: 'sum', label: text('求和 (Sum)', 'Sum')}, {value: 'max', label: text('最大值 (Max)', 'Max')}]} />
           </div>
           <div className="spectra-field">
-            <span className="spectra-field-label">{text('归一化', 'Normalization')}</span>
+            <span className="spectra-field-label"><TranslatedText text={text('归一化', 'Normalization')} /></span>
             <Select size="small" value={normalization} onChange={setNormalization} options={[{value: '', label: text('原始强度', 'Raw intensity')}, ...(info?.normalizations ?? []).map((n) => ({value: n.id, label: n.name}))]} />
           </div>
           <div className="spectra-field">
-            <span className="spectra-field-label">{text('区域筛选', 'Region')}</span>
+            <span className="spectra-field-label"><TranslatedText text={text('区域筛选', 'Region')} /></span>
             <Select size="small" value={region} onChange={setRegion} options={[{value: '', label: text('全部区域', 'All regions')}, ...(info?.regions ?? []).map((r) => ({value: r.id, label: `${r.name} (${r.spot_count})`}))]} />
           </div>
         </div>
 
         <div className="spectra-actions-row">
           <Button size="small" type="primary" icon={<HeatMapOutlined />} disabled={!available || !targets.length} loading={ions.loading} onClick={() => void extractNow(canOverlay)}>
-            {canOverlay ? text('提取并叠加到画布', 'Extract & Overlay Heatmap') : text('提取离子数值', 'Extract Ion Values')}
+            <TranslatedText text={canOverlay ? text('提取并叠加到画布', 'Extract & Overlay Heatmap') : text('提取离子数值', 'Extract Ion Values')} />
           </Button>
           {activeIons && (
             <Button
@@ -484,7 +484,7 @@ export function SpectraPanel({
                 ])
               }
             >
-              {text('下载全部点 CSV', 'Export all spots CSV')}
+              <TranslatedText text={text('下载全部点 CSV', 'Export all spots CSV')} />
             </Button>
           )}
         </div>
@@ -495,7 +495,7 @@ export function SpectraPanel({
           <div className="spectra-results">
             <div className="spectra-results-toolbar">
               <Typography.Text type="secondary" style={{fontSize: 11}}>
-                {text(`按最强通道降序预览前 50 个点（共 ${ionRows.length.toLocaleString()} 点），CSV 包含全部数据。`, `Top 50 of ${ionRows.length.toLocaleString()} points ranked by strongest channel.`)}
+                <TranslatedText text={text(`按最强通道降序预览前 50 个点（共 ${ionRows.length.toLocaleString()} 点），CSV 包含全部数据。`, `Top 50 of ${ionRows.length.toLocaleString()} points ranked by strongest channel.`)} />
               </Typography.Text>
               {onApplyIonHeatmap && (
                 <div className="spectra-heatmap-controls">
@@ -515,7 +515,7 @@ export function SpectraPanel({
                     />
                   )}
                   <Button size="small" disabled={!canOverlay} onClick={() => onApplyIonHeatmap(activeIons, selectedChannel)}>
-                    {text('应用到画布', 'Apply to Canvas')}
+                    <TranslatedText text={text('应用到画布', 'Apply to Canvas')} />
                   </Button>
                 </div>
               )}

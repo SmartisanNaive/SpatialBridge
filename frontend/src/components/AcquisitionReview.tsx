@@ -1,5 +1,5 @@
 import {Button, Spin} from 'antd';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import {formatPoint} from '../planning';
 import type {PlanProjection, TargetPlan} from '../types';
 
@@ -23,21 +23,21 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
   ];
   return (
     <>
-      <h3 className="plan-card-title">{text.enabledCount} · {count} / {plan.targets.length}</h3>
+      <h3 className="plan-card-title"><TranslatedText text={text.enabledCount} /> · {count} / {plan.targets.length}</h3>
       {!data ? <Spin size="small" /> : checks.map(({label, indices, hint}) => (
         <div key={label} className="plan-check-result">
-          <span>{label}</span>
+          <span><TranslatedText text={label} /></span>
           {indices?.length ? (
             <Button size="small" danger onClick={() => locate(indices[(indices.indexOf(selected) + 1) % indices.length])}>
-              {indices.length} · {text.locateTarget} →
+              {indices.length} · <TranslatedText text={text.locateTarget} /> →
             </Button>
           ) : hint && onSetBeam ? (
             <button type="button" className="plan-inline-link-btn" onClick={onSetBeam}>
-              {hint} →
+              <TranslatedText text={hint} /> →
             </button>
           ) : (
             <b title={hint} className={hint ? 'plan-muted-val' : undefined}>
-              {indices !== undefined ? indices.length : (hint ?? '—')}
+              {indices !== undefined ? indices.length : (hint ? <TranslatedText text={hint} /> : '—')}
             </b>
           )}
         </div>
@@ -48,7 +48,7 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
           <div className="plan-kv-grid">
             <strong>{plan.prefix}{String(target.id).padStart(4, '0')}</strong>
             <code>{target.name || target.group || '—'}</code>
-            <span>{text.stageCoordsLabel}</span><code>{formatPoint(data.stage[selected], 2)}</code>
+            <span><TranslatedText text={text.stageCoordsLabel} /></span><code>{formatPoint(data.stage[selected], 2)}</code>
           </div>
         </>
       )}

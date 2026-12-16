@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import {ConfigProvider, Spin} from 'antd';
 import {parseRoute} from './flow';
 import {applyDesktopTitlebarAttribute} from './desktopShell';
-import {LanguageProvider, useI18n} from './i18n';
+import {LanguageProvider, TranslatedText, useI18n} from './i18n';
+import GradientASCII from './components/GradientASCII';
 import {WorkspaceHome} from './components/WorkspaceHome';
 import 'antd/dist/reset.css';
 import './styles.css';
@@ -22,7 +23,15 @@ function App() {
 
   if (route.kind === 'home') return <WorkspaceHome />;
   return (
-    <Suspense fallback={<div className="route-loading" role="status"><Spin /> {t.main.loadingProject}</div>}>
+    <Suspense fallback={
+      <div className="route-loading" role="status" aria-busy="true">
+        <GradientASCII />
+        <div className="route-loading-inner">
+          <Spin />
+          <span><TranslatedText text={t.main.loadingProject} /></span>
+        </div>
+      </div>
+    }>
       {route.kind === 'planning' ? (
         <Planner planId={route.id} onHome={() => {window.location.hash = '#/';}}
           onSelectPlan={(id) => {window.location.hash = id ? `#/planning/${encodeURIComponent(id)}` : '#/planning';}} />

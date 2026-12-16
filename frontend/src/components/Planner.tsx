@@ -21,6 +21,8 @@ import {
 } from '../planning';
 import type {PlanInfo, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
+import GradientASCII from './GradientASCII';
+import LetterGlitch from './LetterGlitch';
 import './ProjectHome.css';
 import './planning.css';
 
@@ -56,9 +58,9 @@ function TemplateReference({file, board}: {file: File; board?: File}) {
   const mismatch = board && isBoardFilenameMismatch(image, board.name);
   return (
     <div aria-live="polite" className="plan-board-reference">
-      <div>{t.planning.imageFileLabel}：<strong>{image.split(/[\\/]/).pop()}</strong></div>
-      {board && <div>{t.planning.boardTitle}：<strong>{board.name}</strong></div>}
-      {mismatch && <Alert type="warning" showIcon message={t.planning.filenameMismatch} />}
+      <div><TranslatedText text={t.planning.imageFileLabel} />：<strong>{image.split(/[\\/]/).pop()}</strong></div>
+      {board && <div><TranslatedText text={t.planning.boardTitle} />：<strong>{board.name}</strong></div>}
+      {mismatch && <Alert type="warning" showIcon message={<TranslatedText text={t.planning.filenameMismatch} />} />}
     </div>
   );
 }
@@ -254,6 +256,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   if (openingPlan) {
     return (
       <div className="route-loading" role="status" aria-busy="true">
+        <GradientASCII />
         <div className="route-loading-inner">
           <Spin />
           <span><TranslatedText text={t.planning.loadingPlan} /></span>
@@ -264,7 +267,15 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
 
   if (session) {
     return (
-      <Suspense fallback={<div className="route-loading"><Spin /></div>}>
+      <Suspense fallback={
+        <div className="route-loading" role="status" aria-busy="true">
+          <GradientASCII />
+          <div className="route-loading-inner">
+            <Spin />
+            <span><TranslatedText text={t.planning.loadingPlan} /></span>
+          </div>
+        </div>
+      }>
         <PlanningEditor
           onTemplate={(info) => setSession((prev) => prev ? {...prev, info} : prev)}
           key={session.id}
@@ -303,6 +314,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
 
   return (
     <div className="planning-page">
+      <LetterGlitch />
       <AppHeader onHome={uploadState ? undefined : onHome} tagline={t.planning.tagline} />
       <main className="plan-home">
         <section className="home-intro">
@@ -485,7 +497,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
               </div>
             ) : filteredHistory.length === 0 ? (
               <div className="plan-history-empty-filter">
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.planning.historySearchPlaceholder} />
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<TranslatedText text={t.planning.historySearchPlaceholder} />} />
               </div>
             ) : (
               <div className="plan-history-list">
@@ -497,15 +509,15 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                       <div className="plan-history-copy">
                         <strong title={item.name}>{item.name}</strong>
                         <div className="plan-history-meta">
-                          <Tag>{t.planning.enabledCount} {item.count}</Tag>
-                          <span>{t.planning.landmarks} {item.pairs}</span>
+                          <Tag><TranslatedText text={t.planning.enabledCount} /> {item.count}</Tag>
+                          <span><TranslatedText text={t.planning.landmarks} /> {item.pairs}</span>
                         </div>
                         <small title={item.template ?? undefined}>
                           {new Date(item.modified * 1000).toLocaleString(language)}
                           {item.raster && ` · ${item.raster.join(' × ')} µm`}
                         </small>
                         <div className="plan-history-meta">
-                          <span>{item.template ?? t.planning.pendingTemplate}</span>
+                          <span>{item.template ?? <TranslatedText text={t.planning.pendingTemplate} />}</span>
                         </div>
                       </div>
                     </div>

@@ -1,6 +1,7 @@
 import {ArrowRight, Layers, ScanLine} from 'lucide-react';
 import {TranslatedText, useI18n} from '../i18n';
 import {AppHeader} from './AppHeader';
+import LetterGlitch from './LetterGlitch';
 import './WorkspaceHome.css';
 
 export function WorkspaceHome() {
@@ -11,16 +12,17 @@ export function WorkspaceHome() {
   ];
   return (
     <div className="workspace-home">
+      <LetterGlitch />
       <AppHeader className="app-header--home" />
       <main>
         <h1><TranslatedText text={w.title} /></h1>
         <div className="workspace-choices">
           {choices.map(({path, Icon, phase, title, description, action}) => (
             <a href={`#/${path}`} key={path} className={`workspace-choice workspace-choice--${path}`}>
-              <div className="workspace-phase"><Icon size={28} strokeWidth={1.6} />{phase}</div>
-              <h2>{title}</h2>
-              <p>{description}</p>
-              <div className="workspace-enter">{action}<ArrowRight size={19} /></div>
+              <div className="workspace-phase"><Icon size={28} strokeWidth={1.6} /><TranslatedText text={phase} /></div>
+              <h2><TranslatedText text={title} /></h2>
+              <p><TranslatedText text={description} /></p>
+              <div className="workspace-enter"><TranslatedText text={action} /><ArrowRight size={19} /></div>
             </a>
           ))}
         </div>

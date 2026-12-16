@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {apiFetch, errorText} from '../api';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import type {IonExtractionResult} from '../ionHeatmap';
 import {
   countBinsInRange,
@@ -274,8 +274,8 @@ export function SpectrumDock({
                 value={interactionMode}
                 onChange={(val) => setInteractionMode(val as SpectrumInteractionMode)}
                 options={[
-                  {value: 'peak', label: t.workbench.spectrumModePeak},
-                  {value: 'range', label: t.workbench.spectrumModeRange},
+                  {value: 'peak', label: <TranslatedText text={t.workbench.spectrumModePeak} />},
+                  {value: 'range', label: <TranslatedText text={t.workbench.spectrumModeRange} />},
                 ]}
               />
 
@@ -283,7 +283,7 @@ export function SpectrumDock({
                 <Button size="small" icon={<ZoomInOutlined />} onClick={() => zoomSpectrum(0.5)} title={text('放大 m/z', 'Zoom in m/z')} />
                 <Button size="small" icon={<ZoomOutOutlined />} onClick={() => zoomSpectrum(2)} title={text('缩小 m/z', 'Zoom out m/z')} />
                 <Button size="small" icon={<ReloadOutlined />} onClick={resetSpectrumZoom}>
-                  {t.workbench.spectrumResetZoom}
+                  <TranslatedText text={t.workbench.spectrumResetZoom} />
                 </Button>
               </div>
             </div>
@@ -324,7 +324,7 @@ export function SpectrumDock({
               />
               <Divider type="vertical" style={{marginInline: 2, height: 16}} />
               <label className="spectrum-dock-append">
-                <span>{t.workbench.spectrumAppendChannel}</span>
+                <span><TranslatedText text={t.workbench.spectrumAppendChannel} /></span>
                 <Switch size="small" checked={appendMode} onChange={setAppendMode} />
               </label>
             </div>
@@ -332,7 +332,7 @@ export function SpectrumDock({
 
           <div className="spectrum-dock-toolbar">
             <div className="spectrum-dock-peaks" style={{flex: '1 1 360px'}}>
-              <span className="spectrum-dock-peaks-label">{t.workbench.spectrumTopPeaks}:</span>
+              <span className="spectrum-dock-peaks-label"><TranslatedText text={t.workbench.spectrumTopPeaks} />:</span>
               {topPeaks.map((pk) => {
                 const isActive = Boolean(activeChannel && Math.abs(activeChannel.mz - pk.mz) <= Math.max(0.01, activeChannel.mz_max - activeChannel.mz_min));
                 return (
@@ -349,7 +349,7 @@ export function SpectrumDock({
               })}
               {!topPeaks.length && !loadingSpectrum && (
                 <Typography.Text type="secondary" style={{fontSize: 11}}>
-                  {summary?.mean_spectra.length ? text('未检测到显著峰', 'No prominent peaks detected') : text('此 SBD 无预存平均光谱，可在上方或单点详情中查询', 'No precomputed mean spectrum; query spot or enter m/z')}
+                  <TranslatedText text={summary?.mean_spectra.length ? text('未检测到显著峰', 'No prominent peaks detected') : text('此 SBD 无预存平均光谱，可在上方或单点详情中查询', 'No precomputed mean spectrum; query spot or enter m/z')} />
                 </Typography.Text>
               )}
             </div>
@@ -375,7 +375,7 @@ export function SpectrumDock({
                 aria-label={text('结束 m/z', 'Max m/z')}
               />
               <Button size="small" disabled={!canOverlay} onClick={applyManualRange}>
-                {t.workbench.spectrumRangeApply}
+                <TranslatedText text={t.workbench.spectrumRangeApply} />
               </Button>
             </div>
           </div>
@@ -386,7 +386,7 @@ export function SpectrumDock({
           {loadingSpectrum && !spectrum ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
               <Spin size="small" />
-              <span>{text('正在载入平均光谱波形…', 'Loading mean spectrum…')}</span>
+              <span><TranslatedText text={text('正在载入平均光谱波形…', 'Loading mean spectrum…')} /></span>
             </div>
           ) : (
             <SpectrumPlot
@@ -421,7 +421,7 @@ export function SpectrumDock({
             onClick={() => onToggleOpen(!open)}
           >
             <LineChartOutlined />
-            <span>{t.workbench.spectrumDockTitle}</span>
+            <span><TranslatedText text={t.workbench.spectrumDockTitle} /></span>
           </button>
           {summary?.mz_min != null && summary?.mz_max != null && (
             <span className="spectrum-dock-meta">
@@ -430,7 +430,7 @@ export function SpectrumDock({
           )}
           {activeChannel && (
             <span className="spectrum-dock-active">
-              {text('当前热图', 'Active')}: {formatMz(activeChannel.mz, 4)} ± {activeChannel.tolerance} {activeChannel.unit}
+              <TranslatedText text={text('当前热图', 'Active')} />: {formatMz(activeChannel.mz, 4)} ± {activeChannel.tolerance} {activeChannel.unit}
             </span>
           )}
           {ionLoading && (

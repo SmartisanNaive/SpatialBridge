@@ -6,8 +6,9 @@ import type {AnalysisRoute} from './flow';
 import type {Project, DemoInfo} from './types';
 import {apiFetch, errorText} from './api';
 import {ProjectHome} from './components/ProjectHome';
+import GradientASCII from './components/GradientASCII';
 import {ProcessingScreen, FailedProjectScreen} from './components/StatusScreens';
-import {useI18n} from './i18n';
+import {TranslatedText, useI18n} from './i18n';
 
 const Workbench = lazy(() => import('./components/Workbench').then((module) => ({default: module.Workbench})));
 
@@ -207,9 +208,10 @@ export default function AnalysisApp({route}: {route: AnalysisRoute}) {
 
   const routeLoading = (
     <div className="route-loading" role="status" aria-busy="true" aria-label={t.main.loadingProject}>
+      <GradientASCII />
       <div className="route-loading-inner">
         <Spin />
-        <span>{t.main.loadingProject}</span>
+        <span><TranslatedText text={t.main.loadingProject} /></span>
       </div>
     </div>
   );

@@ -543,13 +543,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     <>
       <div className="plan-layers" aria-label={t.planning.layers}>
         <Checkbox checked={ideal} onChange={(e) => changeLayer('ideal', e.target.checked)}>
-          {t.planning.legendIdealArea}{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
+          <TranslatedText text={t.planning.legendIdealArea} />{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
         </Checkbox>
         <Checkbox checked={exported} onChange={(e) => changeLayer('exported', e.target.checked)}>
-          {t.planning.legendExportArea}
+          <TranslatedText text={t.planning.legendExportArea} />
         </Checkbox>
       </div>
-      <p className="plan-export-note">{idealSize ? t.planning.regionRounding : t.planning.noStep}</p>
+      <p className="plan-export-note"><TranslatedText text={idealSize ? t.planning.regionRounding : t.planning.noStep} /></p>
     </>
   );
 
@@ -616,7 +616,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           <div className="plan-guidance-bar">
             <div className="plan-guidance-pill">
               <span className={`plan-guidance-dot mode-${mode}`} />
-              <span>{promptText}</span>
+              <span><TranslatedText text={promptText} /></span>
             </div>
             {(pending || editPairIndex !== undefined || mode === 'move') && (
               <Button
@@ -765,30 +765,30 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           <footer className="plan-stage-footer">
             <div className="plan-legend-items">
               {(activeTab === 'register' || showAnchors) && (
-                <span><i className="legend-swatch swatch-anchor" />{t.planning.legendLandmark}</span>
+                <span><i className="legend-swatch swatch-anchor" /><TranslatedText text={t.planning.legendLandmark} /></span>
               )}
               {rolesToRender.includes('board') && (
-                <span><i className="legend-swatch swatch-teach" />{t.planning.legendTeach}</span>
+                <span><i className="legend-swatch swatch-teach" /><TranslatedText text={t.planning.legendTeach} /></span>
               )}
               {(targets.length > 0 || activeTab !== 'register') && (
-                <span><i className="legend-swatch swatch-target" />{t.planning.legendTarget}</span>
+                <span><i className="legend-swatch swatch-target" /><TranslatedText text={t.planning.legendTarget} /></span>
               )}
               {info.names.mis && ideal && (
-                <span><i className="legend-swatch swatch-ideal" />{t.planning.legendIdealArea}</span>
+                <span><i className="legend-swatch swatch-ideal" /><TranslatedText text={t.planning.legendIdealArea} /></span>
               )}
               {info.names.mis && exported && (
-                <span><i className="legend-swatch swatch-export" />{t.planning.legendExportArea}</span>
+                <span><i className="legend-swatch swatch-export" /><TranslatedText text={t.planning.legendExportArea} /></span>
               )}
               {info.areaCount > 0 && rolesToRender.includes('board') && ((activeTab !== 'export' && originals) || draft.append) && (
-                <span><i className="legend-swatch swatch-original" />{t.planning.legendOriginalArea}</span>
+                <span><i className="legend-swatch swatch-original" /><TranslatedText text={t.planning.legendOriginalArea} /></span>
               )}
             </div>
             <div className="plan-telemetry">
               <span>
-                {t.planning.cursorLabel}: <span ref={cursorTextRef}>—</span>
+                <TranslatedText text={t.planning.cursorLabel} />: <span ref={cursorTextRef}>—</span>
               </span>
               <span>
-                {t.planning.zoomLabel}: {rolesToRender.map((r) => `${r === 'pre' ? 'Pre' : 'Plate'} ${zoomPercent[r]}%`).join(' · ')}
+                <TranslatedText text={t.planning.zoomLabel} />: {rolesToRender.map((r) => `${r === 'pre' ? 'Pre' : 'Plate'} ${zoomPercent[r]}%`).join(' · ')}
               </span>
             </div>
           </footer>
@@ -817,14 +817,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <div className="plan-tab-pane">
                 {!info.names.mis && <TemplateUpload busy={busy} onFile={attachTemplate} />}
                 {pairs.length < 3 ? (
-                  <Alert type="warning" showIcon message={t.planning.pairsNeedThree} />
+                  <Alert type="warning" showIcon message={<TranslatedText text={t.planning.pairsNeedThree} />} />
                 ) : !affineStats.valid ? (
-                  <Alert type="error" showIcon message={t.planning.pairsDegenerate} />
+                  <Alert type="error" showIcon message={<TranslatedText text={t.planning.pairsDegenerate} />} />
                 ) : (
                   <Alert
                     type="success"
                     showIcon
-                    message={t.planning.pairsQualityOk(pairs.length, affineStats.rmsPx.toFixed(2))}
+                    message={<TranslatedText text={t.planning.pairsQualityOk(pairs.length, affineStats.rmsPx.toFixed(2))} />}
                   />
                 )}
 
@@ -832,9 +832,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   <div className="plan-inline-banner">
                     <span>
                       {editPairIndex !== undefined && !pending
-                        ? t.planning.rePairBanner(editPairIndex)
+                        ? <TranslatedText text={t.planning.rePairBanner(editPairIndex)} />
                         : pending
-                          ? t.planning.pendingPairBanner(pending[0].toFixed(1), pending[1].toFixed(1))
+                          ? <TranslatedText text={t.planning.pendingPairBanner(pending[0].toFixed(1), pending[1].toFixed(1))} />
                           : null}
                     </span>
                     <Button size="small" onClick={() => switchMode('anchors')}>
@@ -865,7 +865,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   </div>
                   <Button disabled={busy} type={mode === 'markers' ? 'primary' : 'default'}
                     onClick={() => switchMode(mode === 'markers' ? 'browse' : 'markers')}>
-                    {mode === 'markers' ? t.common.cancel : t.planning.pickMarkers}
+                    <TranslatedText text={mode === 'markers' ? t.common.cancel : t.planning.pickMarkers} />
                   </Button>
                   <div className="plan-check-stack">
                     <Checkbox
@@ -911,7 +911,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                               <Tag className="plan-anchor-tag">A{i + 1}</Tag>
                               {residual !== null && (
                                 <span className={`plan-residual${residual > 6 ? ' is-high' : ''}`}>
-                                  {t.planning.residualLabel(residual.toFixed(2))}
+                                  <TranslatedText text={t.planning.residualLabel(residual.toFixed(2))} />
                                 </span>
                               )}
                             </div>
@@ -969,7 +969,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
             {activeTab === 'targets' && (
               <div className="plan-tab-pane">
-                {!info.names.mis && <Alert type="info" message={t.planning.pixelOnly} />}
+                {!info.names.mis && <Alert type="info" message={<TranslatedText text={t.planning.pixelOnly} />} />}
                 <div className="plan-section-card">
                   <div className="plan-field-row">
                     <span><TranslatedText text={t.planning.groupForNew} /></span>
@@ -996,15 +996,15 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   </div>
                   <hr className="plan-divider" />
                   <div className="plan-layers" aria-label={t.planning.layers}>
-                    <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}>{t.planning.legendLandmark}</Checkbox>
+                    <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}><TranslatedText text={t.planning.legendLandmark} /></Checkbox>
                     <Checkbox disabled={!info.names.mis || !draft.diameter} checked={Boolean(draft.diameter) && showBeam}
-                      onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+                      onChange={(e) => setShowBeam(e.target.checked)}><TranslatedText text={t.planning.spotLayer} /></Checkbox>
                   </div>
                   {regionControls}
                 </div>
-                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={`${t.planning.beamConflicts} · ${data.overlaps.length}`} />}
+                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={<><TranslatedText text={t.planning.beamConflicts} /> · {data.overlaps.length}</>} />}
                 {outside.length > 0 && (
-                  <Alert type="error" showIcon message={t.planning.targetsOutOfBounds} />
+                  <Alert type="error" showIcon message={<TranslatedText text={t.planning.targetsOutOfBounds} />} />
                 )}
 
                 <div className="plan-section-card plan-collapse-card">
@@ -1090,19 +1090,19 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     </div>
                     <Checkbox checked={records[selected].enabled} disabled={busy}
                       onChange={(e) => change({targets: records.map((row, i) => i === selected ? {...row, enabled: e.target.checked} : row)})}>
-                      {t.planning.includeTarget}
+                      <TranslatedText text={t.planning.includeTarget} />
                     </Checkbox>
                     {records[selected].group && <Checkbox disabled={busy}
                       checked={records.every((row) => row.group !== records[selected].group || row.enabled)}
                       onChange={(e) => change({targets: records.map((row) => row.group === records[selected].group ? {...row, enabled: e.target.checked} : row)})}>
-                      {t.planning.editGroup} · {records[selected].group}
+                      <TranslatedText text={t.planning.editGroup} /> · {records[selected].group}
                     </Checkbox>}
                     <div className="plan-kv-grid">
                       <span>Pre (px)</span>
                       <code>{formatPoint(targets[selected], 2)}</code>
-                      <span>{t.planning.plateCoordsLabel}</span>
+                      <span><TranslatedText text={t.planning.plateCoordsLabel} /></span>
                       <code>{formatPoint(data?.board[selected], 2)}</code>
-                      <span>{t.planning.stageCoordsLabel}</span>
+                      <span><TranslatedText text={t.planning.stageCoordsLabel} /></span>
                       <code>{formatPoint(data?.stage[selected], 2)}</code>
                     </div>
                   </div>
@@ -1124,7 +1124,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   <>
                     <div className="plan-list-toolbar">
                       <span className="plan-page-info">
-                        {t.planning.targetPageInfo(pageStart + 1, pageEnd, targets.length)}
+                        <TranslatedText text={t.planning.targetPageInfo(pageStart + 1, pageEnd, targets.length)} />
                       </span>
                       <div className="plan-list-toolbar-right">
                         {totalTargetPages > 1 && (
@@ -1192,7 +1192,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                             <div className="plan-list-row-main">
                               <div className="plan-list-row-title">
                                 <Tag className="plan-target-tag">#{records[idx].id}</Tag>
-                                {!records[idx].enabled && <Tag>{t.planning.excluded}</Tag>}
+                                {!records[idx].enabled && <Tag><TranslatedText text={t.planning.excluded} /></Tag>}
                                 {isInvalid && <strong>!</strong>}
                                 <span className="plan-target-coords">{formatPoint(p, 1)} px</span>
                               </div>
@@ -1236,20 +1236,24 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <>
                 {!canExportMis && (
                   <p className="plan-step-hint">
-                    {outside.length > 0
-                      ? t.planning.targetsOutOfBounds
-                      : !info.method
-                        ? t.planning.methodMissing
-                        : !raster
-                          ? t.planning.noStep
-                          : data && !data.regionsValid
-                            ? t.planning.regionsInvalidWarning
-                            : ''}
+                    <TranslatedText
+                      text={
+                        outside.length > 0
+                          ? t.planning.targetsOutOfBounds
+                          : !info.method
+                            ? t.planning.methodMissing
+                            : !raster
+                              ? t.planning.noStep
+                              : data && !data.regionsValid
+                                ? t.planning.regionsInvalidWarning
+                                : ''
+                      }
+                    />
                   </p>
                 )}
                 <div className="plan-step-action-row">
                   <Button disabled={busy} onClick={() => goTo('targets')}>
-                    {t.planning.backTargets}
+                    <TranslatedText text={t.planning.backTargets} />
                   </Button>
                   <Button
                     type="primary"
@@ -1265,8 +1269,12 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               <Button block type={activeTab === 'export' ? 'default' : 'primary'}
                 disabled={busy || (activeTab === 'register' && !data) || (activeTab === 'targets' && (!count || (nextTab === 'export' && !data)))}
                 onClick={() => goTo(nextTab)}>
-                {activeTab === 'export' ? t.planning.backTargets : nextTab === 'register' ? t.planning.nextPair
-                  : nextTab === 'targets' ? t.planning.nextTargets : t.planning.nextExport}
+                <TranslatedText
+                  text={
+                    activeTab === 'export' ? t.planning.backTargets : nextTab === 'register' ? t.planning.nextPair
+                      : nextTab === 'targets' ? t.planning.nextTargets : t.planning.nextExport
+                  }
+                />
               </Button>
             )}
           </div>

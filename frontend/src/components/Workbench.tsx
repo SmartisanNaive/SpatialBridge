@@ -1135,8 +1135,8 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                             value={quickInputMode}
                             onChange={(val) => setQuickInputMode(val as 'peak' | 'range')}
                             options={[
-                              {value: 'peak', label: language === 'zh' ? '单峰' : 'Peak'},
-                              {value: 'range', label: language === 'zh' ? '区间' : 'Range'},
+                              {value: 'peak', label: <TranslatedText text={language === 'zh' ? '单峰' : 'Peak'} />},
+                              {value: 'range', label: <TranslatedText text={language === 'zh' ? '区间' : 'Range'} />},
                             ]}
                           />
 
