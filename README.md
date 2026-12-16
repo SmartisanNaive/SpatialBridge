@@ -88,7 +88,12 @@ uv run generate.py template.mis batch.mis --csv targets.csv
 安装包未签名，首次打开如果被系统拦截：
 
 - **Windows**：在 SmartScreen 弹窗中点击「更多信息 → 仍要运行」。
-- **macOS**：将应用拖入「应用程序」并先尝试打开一次，再到「系统设置 → 隐私与安全性 → 仍要打开」放行。
+- **macOS**：将应用拖入「应用程序」并先尝试打开一次，再到「系统设置 → 隐私与安全性 → 仍要打开」放行；若提示损坏或无法打开，可在终端运行：
+
+  ```bash
+  sudo xattr -rd com.apple.quarantine /Applications/SpatialBridge.app
+  open /Applications/SpatialBridge.app
+  ```
 - Release 中的 `SHA256SUMS` 可用于核对文件完整性。
 
 **更新与数据目录**：应用启动后及每 24 小时检查 GitHub Releases，也可在菜单中手动「检查更新」。Windows 确认下载后可重启安装；macOS 需打开新版 Release 页面下载 DMG 手动替换。项目、缓存和数据库保存在 `%APPDATA%/SpatialBridge/data`（Windows）或 `~/Library/Application Support/SpatialBridge/data`（macOS），可通过应用菜单直接打开。桌面版未打包可选的 libvips 和 Tesseract（热图标签 OCR 需本机另装 Tesseract）；旧 Web 版的 `workspace-data` 如需迁移，关闭应用后手动复制过去即可。

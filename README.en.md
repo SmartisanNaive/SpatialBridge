@@ -84,7 +84,12 @@ Download an installer from [GitHub Releases](https://github.com/SmartisanNaive/S
 Installers are unsigned. If blocked on first launch:
 
 - **Windows**: click **More info → Run anyway** in SmartScreen.
-- **macOS**: move the app into Applications, try opening it once, then allow it under **System Settings → Privacy & Security → Open Anyway**.
+- **macOS**: move the app into Applications, try opening it once, then allow it under **System Settings → Privacy & Security → Open Anyway**. If macOS still reports it is damaged or cannot be opened, run:
+
+  ```bash
+  sudo xattr -rd com.apple.quarantine /Applications/SpatialBridge.app
+  open /Applications/SpatialBridge.app
+  ```
 - Use `SHA256SUMS` in the release to verify file checksums.
 
 **Updates and data directory**: the app checks GitHub Releases on startup and every 24 hours, or via **Check for updates** in the menu. Windows supports restarting to install after download; macOS builds link to the new release DMG for manual replacement. Data is stored under `%APPDATA%/SpatialBridge/data` (Windows) or `~/Library/Application Support/SpatialBridge/data` (macOS), reachable from the app menu. Optional libvips and Tesseract are not bundled (install Tesseract separately for heat map m/z OCR); to migrate older web `workspace-data`, close the app and copy the folder contents over.
