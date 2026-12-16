@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'nod
 import path from 'node:path';
 import { Backend, isAppUrl } from './backend';
 import { installDownloadedUpdate, setupUpdates } from './updates';
+import { buildDesktopUserAgent, createMainWindowOptions, fullscreenAttributeScript } from './window';
 
 app.setName('SpatialBridge');
 if (process.env.SPATIALBRIDGE_USER_DATA_DIR) {
@@ -68,11 +69,18 @@ else {
     });
     if (quitting) return;
     started = true;
-    window = new BrowserWindow({
-      width: 1440, height: 960, minWidth: 1000, minHeight: 700,
-      show: false, backgroundColor: '#f7f7f7', title: 'SpatialBridge',
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    window = new BrowserWindow(createMainWindowOptions(process.platform));
+    window.webContents.setUserAgent(buildDesktopUserAgent(window.webContents.getUserAgent(), process.platform));
+    if (process.platform === 'darwin') {
+      const syncFullscreen = () => {
+        const current = window;
+        if (!current || current.isDestroyed()) return;
+        void current.webContents.executeJavaScript(fullscreenAttributeScript(current.isFullScreen())).catch(() => {});
+      };
+      window.webContents.on('dom-ready', syncFullscreen);
+      window.on('enter-full-screen', syncFullscreen);
+      window.on('leave-full-screen', syncFullscreen);
+    }
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event, target) => {
       if (!isAppUrl(target, origin)) event.preventDefault();

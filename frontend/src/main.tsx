@@ -2,6 +2,7 @@ import {Suspense, lazy, useEffect, useState} from 'react';
 import ReactDOM from 'react-dom/client';
 import {ConfigProvider, Spin} from 'antd';
 import {parseRoute} from './flow';
+import {applyDesktopTitlebarAttribute} from './desktopShell';
 import {LanguageProvider, useI18n} from './i18n';
 import {WorkspaceHome} from './components/WorkspaceHome';
 import 'antd/dist/reset.css';
@@ -30,6 +31,7 @@ function App() {
   );
 }
 
+applyDesktopTitlebarAttribute();
 const appRoot = ReactDOM.createRoot(document.getElementById('root')!);
 appRoot.render(
   <ConfigProvider

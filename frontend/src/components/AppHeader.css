@@ -1,6 +1,8 @@
 /* Unified top bar across Home, Processing/Failed, and Workbench */
 .app-header {
   --app-header-height: 58px;
+  --app-header-pad-x: 20px;
+  --app-header-inset-left: var(--app-header-pad-x);
   position: relative;
   z-index: 60;
   display: grid;
@@ -9,9 +11,14 @@
   gap: 16px;
   height: var(--app-header-height);
   min-height: var(--app-header-height);
-  padding: 0 20px;
+  padding: 0 var(--app-header-pad-x) 0 var(--app-header-inset-left);
   background: #ffffff;
   border-bottom: 1px solid var(--line, #dce5e1);
+}
+
+.app-header--home {
+  background: transparent;
+  border-bottom-color: transparent;
 }
 
 .app-header--sticky {
@@ -303,11 +310,12 @@
 @media (max-width: 1120px) {
   .app-header--planning {
     --app-header-height: 98px;
+    --app-header-pad-x: 16px;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 54px 40px;
     row-gap: 2px;
     column-gap: 10px;
-    padding: 0 16px 4px;
+    padding: 0 var(--app-header-pad-x) 4px var(--app-header-inset-left);
   }
 
   .app-header--planning .app-header__center {
@@ -321,11 +329,12 @@
 @media (max-width: 1320px) {
   .app-header--workbench {
     --app-header-height: 98px;
+    --app-header-pad-x: 16px;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 54px 40px;
     row-gap: 2px;
     column-gap: 10px;
-    padding: 0 16px 4px;
+    padding: 0 var(--app-header-pad-x) 4px var(--app-header-inset-left);
   }
 
   .app-header--workbench .app-header__center {
@@ -342,7 +351,8 @@
 @media (max-width: 680px) {
   .app-header {
     --app-header-height: 54px;
-    padding: 0 12px;
+    --app-header-pad-x: 12px;
+    padding: 0 var(--app-header-pad-x) 0 var(--app-header-inset-left);
     gap: 8px;
   }
 
@@ -369,8 +379,9 @@
 
   .app-header--workbench {
     --app-header-height: 94px;
+    --app-header-pad-x: 10px;
     grid-template-rows: 50px 38px;
-    padding: 0 10px 4px;
+    padding: 0 var(--app-header-pad-x) 4px var(--app-header-inset-left);
   }
 
   .app-header--workbench .app-brand__name,
@@ -396,12 +407,35 @@
 
   .app-header--planning {
     --app-header-height: 92px;
+    --app-header-pad-x: 10px;
     grid-template-rows: 50px 38px;
-    padding: 0 10px 4px;
+    padding: 0 var(--app-header-pad-x) 4px var(--app-header-inset-left);
   }
 
   .app-header--planning .app-brand__name,
   .app-header--planning .app-breadcrumb__slash {
     display: none;
   }
+}
+
+/* Integrated macOS Electron titlebar: reserve traffic-light space and allow dragging */
+:root[data-desktop-titlebar="macos"] .app-header {
+  -webkit-app-region: drag;
+}
+
+:root[data-desktop-titlebar="macos"]:not([data-desktop-fullscreen="true"]) .app-header {
+  --app-header-inset-left: 86px;
+}
+
+:root[data-desktop-titlebar="macos"] .app-header button,
+:root[data-desktop-titlebar="macos"] .app-header a,
+:root[data-desktop-titlebar="macos"] .app-header input,
+:root[data-desktop-titlebar="macos"] .app-header select,
+:root[data-desktop-titlebar="macos"] .app-header [role="button"],
+:root[data-desktop-titlebar="macos"] .app-header [role="tab"],
+:root[data-desktop-titlebar="macos"] .app-header .app-breadcrumb__project,
+:root[data-desktop-titlebar="macos"] .app-header__center > *,
+:root[data-desktop-titlebar="macos"] .app-header__actions,
+:root[data-desktop-titlebar="macos"] .app-header__lang {
+  -webkit-app-region: no-drag;
 }

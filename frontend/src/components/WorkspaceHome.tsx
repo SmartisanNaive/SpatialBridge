@@ -11,7 +11,7 @@ export function WorkspaceHome() {
   ];
   return (
     <div className="workspace-home">
-      <AppHeader />
+      <AppHeader className="app-header--home" />
       <main>
         <h1><TranslatedText text={w.title} /></h1>
         <div className="workspace-choices">
