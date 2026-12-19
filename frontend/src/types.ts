@@ -1,4 +1,10 @@
+export type SpatialCalibration = {
+  pixel_size_x_um: number;
+  pixel_size_y_um: number;
+  source: string;
+};
 export type Source = {
+  spatial_calibration?: SpatialCalibration | null;
   key: string;
   role: string;
   path: string;
@@ -244,6 +250,7 @@ export type PlanPoint = [number, number];
 export type PlanPair = [PlanPoint, PlanPoint];
 export type PlanRole = 'pre' | 'board';
 export interface PlanInfo {
+  spatial_calibration?: Partial<Record<PlanRole, SpatialCalibration>>;
   names: Record<PlanRole, string> & {mis: string | null};
   pre: PlanPoint;
   board: PlanPoint;

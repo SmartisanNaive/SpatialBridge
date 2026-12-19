@@ -10,12 +10,14 @@ from typing import Literal
 from xml.etree.ElementTree import ParseError
 
 import cv2
+import tifffile
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, FiniteFloat
 
 from .acquisition import Plan, Point
+from .calibration import png_calibration, png_options, tiff_calibration
 from .ome_tiff import convert_tiff_to_png, is_tiff_path
 from .planning import Template, automatic_pairs, coordinates_csv, inside, pixel_preview, python_script
 from .registration import RegistrationError
@@ -78,22 +80,28 @@ def prepare(folder: Path, names: dict) -> dict:
             with Image.open(path) as image:
                 if image.format not in ('PNG', 'TIFF'):
                     raise ValueError('image')
+                calibration = png_calibration(image) if image.format == 'PNG' else None
                 info[role] = list(image.size)
                 image.verify()
+            if role == 'board' and is_tiff_path(path):
+                with tifffile.TiffFile(path) as tif:
+                    calibration = tiff_calibration(tif)
             if role == 'board' and not inside(template.teach, info[role]).all():
                 raise HTTPException(400, 'bounds')
             if role == 'pre':
                 if is_tiff_path(path):
                     converted = folder / 'converted.png'
-                    convert_tiff_to_png(path, converted)
+                    calibration = convert_tiff_to_png(path, converted)['spatial_calibration']
                     path = converted
                 with Image.open(path) as image:
                     if image.mode != 'L':
                         path = folder / 'microscopy.png'
                         with image.convert('L') as gray:
-                            gray.save(path, compress_level=1)
+                            gray.save(path, compress_level=1, **png_options(calibration))
                 if path.name == 'converted.png':
                     path = path.replace(folder / 'microscopy.png')
+            if calibration:
+                info.setdefault('spatial_calibration', {})[role] = calibration
             manifest = build_tile_pyramid(path, folder / role)
             info[role] = [manifest['width'], manifest['height']]
             info['tileSize'] = manifest['tile_size']

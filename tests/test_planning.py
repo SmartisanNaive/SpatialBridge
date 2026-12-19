@@ -28,7 +28,7 @@ PAIRS = [[[0, 0], [10, 20]], [[50, 0], [60, 20]], [[0, 50], [10, 70]]]
 
 def test_planning_round_trip(tmp_path):
     image = io.BytesIO()
-    Image.new('L', (100, 100)).save(image, 'PNG')
+    Image.new('RGB', (100, 100)).save(image, 'PNG', dpi=(254, 508))
     template = TEMPLATE.replace(b'</ImagingSequence>', b'''
     <Area Name="original" Type="0" Enabled="0"><Raster>20,12</Raster>
     <Method>target.m</Method><Point>1,1</Point><Point>8,9</Point></Area>
@@ -44,6 +44,11 @@ def test_planning_round_trip(tmp_path):
         info = client.post(f'{base}/prepare').json()
         assert client.get(base + '/thumbnail').headers['content-type'] == 'image/png'
         assert info['raster'] == '20,12'
+        for role in ('board', 'pre'):
+            assert info['spatial_calibration'][role]['pixel_size_x_um'] == 100
+        with Image.open(next(tmp_path.rglob('microscopy.png'))) as gray:
+            assert gray.mode == 'L'
+            assert gray.info['dpi'] == (254, 508)
         plan = dict(pairs=PAIRS, targets=[[20, 20], [40, 40]], raster=[20, 12])
 
         def project(kind, **changes):

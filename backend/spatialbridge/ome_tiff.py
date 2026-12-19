@@ -21,6 +21,8 @@ import numpy as np
 from PIL import Image
 import tifffile
 
+from .calibration import png_options, tiff_calibration
+
 Image.MAX_IMAGE_PIXELS = None
 
 TIFF_EXTENSIONS = {".tif", ".tiff"}
@@ -313,6 +315,7 @@ def inspect_tiff(path: Path) -> dict[str, Any]:
                 "height": height,
                 "axes": layout["axes"],
                 "dtype": str(layout["dtype"]),
+                "spatial_calibration": tiff_calibration(tif),
                 "is_ome": bool(tif.is_ome),
                 "is_bigtiff": bool(tif.is_bigtiff),
                 "channel_count": channel_count,
@@ -654,6 +657,7 @@ def _stream_page_to_png(
     plan: dict[str, Any],
     table16: np.ndarray | None,
     compress_level: int,
+    calibration: dict[str, Any] | None,
     progress: Callable[[float], None] | None = None,
 ) -> None:
     out_channels = 1 if plan["mode"] == "L" else 3
@@ -671,6 +675,13 @@ def _stream_page_to_png(
             progress(fraction)
 
     try:
+        options = png_options(calibration)
+        if 'dpi' in options:
+            x, y = (round(v / 0.0254) for v in options['dpi'])
+            writer._chunk(b'pHYs', struct.pack('>IIB', x, y, 1))
+        if 'pnginfo' in options:
+            for kind, data, *_ in options['pnginfo'].chunks:
+                writer._chunk(kind, data)
         if not keyframe.is_tiled:
             next_y = 0
             for seg, pos, shp in page.segments(maxworkers=1):
@@ -826,11 +837,14 @@ def convert_tiff_to_png(
                 else None
             )
 
+            calibration = tiff_calibration(tif, keyframe)
             if can_stream and width * height > STREAM_PIXEL_THRESHOLD:
                 stream_progress = (
                     (lambda f: progress(0.06 + 0.88 * f)) if progress is not None else None
                 )
-                _stream_page_to_png(target_page, temp_png, width, height, plan, table16, compress_level, stream_progress)
+                _stream_page_to_png(
+                    target_page, temp_png, width, height, plan, table16, compress_level, calibration, stream_progress,
+                )
             else:
                 slice_2d = (
                     sample_source if sample_source is not None
@@ -845,7 +859,8 @@ def convert_tiff_to_png(
                 if progress is not None:
                     progress(0.45)
                 mapped = _map_array_with_plan(slice_2d, plan, table16)
-                Image.fromarray(mapped, mode=plan["mode"]).save(temp_png, format="PNG", compress_level=compress_level)
+                with Image.fromarray(mapped, mode=plan["mode"]) as image:
+                    image.save(temp_png, format="PNG", compress_level=compress_level, **png_options(calibration))
                 if progress is not None:
                     progress(0.94)
 
@@ -864,6 +879,7 @@ def convert_tiff_to_png(
             "channel": selected_channel,
             "channel_count": channel_count,
             "channel_name": channels[selected_channel].get("name"),
+            "spatial_calibration": calibration,
             "lut_source": plan["source"],
             "size": destination_path.stat().st_size,
         }

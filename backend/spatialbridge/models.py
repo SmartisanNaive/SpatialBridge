@@ -21,6 +21,7 @@ class Source:
     tile_pyramid_path: str | None = None
     tile_pyramid_max_level: int | None = None
     tile_size: int = 256
+    spatial_calibration: dict[str, Any] | None = None
 
 
 @dataclass

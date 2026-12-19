@@ -170,7 +170,7 @@ def test_upload_ome_tiff_converts_compresses_and_registers(tmp_path):
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2015-01">'
         '<Image ID="Image:0"><Pixels DimensionOrder="XYCZT" ID="Pixels:0" '
-        'SizeC="2" SizeT="1" SizeX="1000" SizeY="400" SizeZ="1" Type="uint16">'
+        'PhysicalSizeX="0.25" PhysicalSizeY="0.5" SizeC="2" SizeT="1" SizeX="1000" SizeY="400" SizeZ="1" Type="uint16">'
         '<Channel Color="16711680" ID="Channel:0" Name="TCRED"/>'
         '<Channel Color="16777215" ID="Channel:1" Name="BF"/>'
         "</Pixels></Image></OME>"
@@ -227,6 +227,9 @@ def test_upload_ome_tiff_converts_compresses_and_registers(tmp_path):
             time.sleep(0.02)
         assert project["status"] == "ready", project.get("error")
         report = project["report"]
+        assert report["sources"][0]["spatial_calibration"] == {
+            "source": "ome", "pixel_size_x_um": 0.25, "pixel_size_y_um": 0.5,
+        }
         assert report["sources"][0]["label"] == "pre_scan.ome.tif"
         assert report["sources"][0]["path"].endswith(".png")
         assert report["registrations"][1]["status"] == "passed"
@@ -396,3 +399,57 @@ def test_convert_tiff_to_png_reports_monotonic_streaming_progress(tmp_path, monk
     assert seen[0] > 0.0
     assert seen[-1] == 1.0
     assert seen == sorted(seen)
+
+
+@pytest.mark.parametrize('threshold', [0, 10000])
+@pytest.mark.parametrize('calibrated', [True, False])
+def test_nikon_calibration_roundtrip(tmp_path, monkeypatch, threshold, calibrated):
+    from spatialbridge.calibration import png_calibration, PNG_KEY
+
+    monkeypatch.setattr(ome_tiff, 'STREAM_PIXEL_THRESHOLD', threshold)
+    scale = 0.21180103443061735
+    app = 'NIS-Elements AR'.encode('utf-16le')
+    meta = ('dCalibration\0'.encode('utf-16le') + struct.pack('<d', scale)
+            + 'bCalibrated\0'.encode('utf-16le') + bytes([calibrated]))
+    tags = [(65326, 'd', 1, scale, True), (65331, 'B', len(meta), meta, True),
+            (65332, 'B', len(app), app, True)]
+    src, dst = tmp_path / 'raw.tif', tmp_path / 'converted.png'
+    data = np.arange(400, dtype=np.uint8).reshape(20, 20)
+    tifffile.imwrite(src, data, extratags=tags, resolution=(72, 72))
+    result = ome_tiff.convert_tiff_to_png(src, dst)
+    with Image.open(dst) as image:
+        assert np.array_equal(np.asarray(image), data)
+        assert png_calibration(image) == result['spatial_calibration']
+        if calibrated:
+            assert image.info['dpi'] == pytest.approx((25400 / scale,) * 2)
+            assert json.loads(image.info[PNG_KEY]) == {
+                'pixel_size_x_um': scale, 'pixel_size_y_um': scale, 'source': 'nikon_nis_elements',
+            }
+        else:
+            assert 'dpi' not in image.info and PNG_KEY not in image.info
+
+
+@pytest.mark.parametrize('unit,expected', [('INCH', (5.291666666666667, 3.96875)),
+                                           ('CENTIMETER', (10000 / 4800, 10000 / 6400)), ('NONE', None)])
+def test_tiff_resolution_units(tmp_path, unit, expected):
+    from spatialbridge.calibration import png_calibration
+
+    src, dst = tmp_path / 'board.tif', tmp_path / 'board.png'
+    tifffile.imwrite(src, np.zeros((10, 12, 3), np.uint8), resolution=(4800, 6400), resolutionunit=unit)
+    ome_tiff.convert_tiff_to_png(src, dst)
+    with Image.open(dst) as image:
+        cal = png_calibration(image)
+        if expected:
+            assert (cal['pixel_size_x_um'], cal['pixel_size_y_um']) == expected
+        else:
+            assert cal is None
+
+
+def test_ome_physical_units_override_dpi(tmp_path):
+    src = tmp_path / 'acquisition.ome.tif'
+    tifffile.imwrite(src, np.zeros((12, 10), np.uint8), resolution=(72, 72), metadata={
+        'PhysicalSizeX': 225, 'PhysicalSizeXUnit': 'nm', 'PhysicalSizeY': 0.0005, 'PhysicalSizeYUnit': 'mm',
+    })
+    assert ome_tiff.inspect_tiff(src)['spatial_calibration'] == {
+        'pixel_size_x_um': 0.225, 'pixel_size_y_um': 0.5, 'source': 'ome',
+    }

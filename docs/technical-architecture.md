@@ -89,6 +89,12 @@ $$\text{SBD World} \rightarrow \text{板图像素} \rightarrow \text{热图像�
 
 `h5wasm`、`.sbdx` 提取和后端还原代码保留用于兼容历史精简包，读取光谱则需关联完整 SBD。
 
+### TIFF 转换与像素标定
+
+`calibration.py` 优先读取 OME 的 `PhysicalSizeX/Y`，其次检查 Nikon NIS-Elements 的已标定状态和两处一致的 `dCalibration` 数值，再考虑标准 TIFF 的 X/Y 分辨率。`ResolutionUnit` 缺省时按 TIFF 默认英寸处理并标记 `tiff_default_inch`，明确为无单位时不推算物理尺寸。普通打印 DPI 也可能来自导出软件，使用前应核对设备设置。
+
+普通转换和大图流式转换都在 PNG 的 `pHYs` 中记录可表示的整数像素数（每米），在 `SpatialBridge.Calibration` iTXt 中保存 `pixel_size_x_um`、`pixel_size_y_um` 和 `source`。同尺寸灰度转换沿用标定。项目报告的显微图 `sources[].spatial_calibration` 和采集规划 `spatial_calibration.pre/board` 可读取标定。旧文件缺失标定时仍可导入。缩放或旋转图像时需相应更新像素尺寸，无法从无标定的旧 PNG 单独还原原始尺度。
+
 ### PNG 无损优化
 
 Worker 用浏览器原生 Deflate API 流式重压 IDAT，保持扫描行、尺寸、位深及非 IDAT 块一致；已充分压缩或收益不足的 PNG 直接复用原文件。详细机制见[配准方法与输出](algorithm.md#浏览器本地无损优化-png)。

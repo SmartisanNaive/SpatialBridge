@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .calibration import png_calibration
 from .models import Registration, Source, serialize
 from .ome_tiff import (
     convert_tiff_to_png,
@@ -701,7 +702,7 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
         update(f"转换 {key} OME-TIFF（应用 LUT）并压缩为 PNG")
         digest = file_hash(path)[:16]
         channel_tag = f"ch{channel}" if channel is not None else "auto"
-        converted = cache_dir / f"{key}-{digest}-{channel_tag}.png"
+        converted = cache_dir / f"{key}-{digest}-{channel_tag}-v2.png"
         if not converted.is_file():
             convert_tiff_to_png(path, converted, channel=channel)
         return converted, label
@@ -714,7 +715,7 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
             continue
         if is_tiff_path(hm_path):
             update(f"转换热图 TIFF 为 PNG：{hm_path.name}")
-            converted_hm = cache_dir / f"heatmap-{idx}-{file_hash(hm_path)[:16]}-{png_filename_for_tiff(hm_path.name)}"
+            converted_hm = cache_dir / f"heatmap-v2-{idx}-{file_hash(hm_path)[:16]}-{png_filename_for_tiff(hm_path.name)}"
             if not converted_hm.is_file():
                 convert_tiff_to_png(hm_path, converted_hm)
             heatmaps.append(converted_hm)
@@ -727,7 +728,9 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
         ("pre", "microscopy_pre", pre, pre_label),
         ("after", "microscopy_after", after, after_label),
     ]:
-        width, height = dimensions(path)
+        with Image.open(path) as image:
+            width, height = image.size
+            calibration = png_calibration(image)
         source_sha256 = file_hash(path)
         preview_path, preview_scale = make_browser_preview(path, cache_dir)
         pyramid = build_tile_pyramid(
@@ -737,6 +740,7 @@ def build_project(source_dir: Path, project_dir: Path, progress: Callable[[str],
             progress=lambda completed, total, label=key: update(f"生成 {label} 高清瓦片（{completed}/{total}）"),
         )
         source_objects.append(Source(key, role, str(path.resolve()), width, height, source_sha256, label,
+                                     spatial_calibration=calibration,
                                      preview_path=("project://" + Path(preview_path).resolve().relative_to(project_dir.resolve()).as_posix()) if preview_path else None,
                                      preview_scale=preview_scale,
                                      tile_pyramid_path="project://" + Path(pyramid["path"]).resolve().relative_to(project_dir.resolve()).as_posix(),
