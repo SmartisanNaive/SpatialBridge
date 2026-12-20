@@ -46,6 +46,12 @@ export const en: Translations = {
     analysisDesc: 'Align pre- and post-acquisition images, link SBD data and inspect spots, spectra and ion maps.',
     openPlan: 'Open generator',
     openAnalysis: 'Open analysis',
+    folderSubtitle: 'Bridge sight and spectrum.',
+    folderLine: 'MALDI-MSI · Workflow',
+    openFolder: 'Open dossier',
+    closeFolder: 'Close dossier',
+    beforeAlt: 'Schematic of pre-acquisition microscopy target grid and fiducials',
+    afterAlt: 'Schematic of post-acquisition ablation crater lattice aligned with ion map and mass spectrum',
   },
   home: {
     brandSubtitle: 'Bridge sight and spectrum.',

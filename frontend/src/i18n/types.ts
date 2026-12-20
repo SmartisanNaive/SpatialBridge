@@ -46,6 +46,12 @@ export interface Translations {
     analysisDesc: string;
     openPlan: string;
     openAnalysis: string;
+    folderSubtitle: string;
+    folderLine: string;
+    openFolder: string;
+    closeFolder: string;
+    beforeAlt: string;
+    afterAlt: string;
   };
   home: {
     brandSubtitle: string;
