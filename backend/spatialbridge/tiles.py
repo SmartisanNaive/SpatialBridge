@@ -27,6 +27,57 @@ def _level_dimensions(width: int, height: int, max_level: int, level: int) -> tu
     return math.ceil(width / downsample), math.ceil(height / downsample)
 
 
+def stitch_pyramid_preview(
+    pyramid_dir: Path,
+    width: int,
+    height: int,
+    tile_size: int = TILE,
+    max_width: int = 3200,
+) -> bytes:
+    """Stitch a single pyramid level into a compact PNG preview without opening full-res source."""
+    if width <= 0 or height <= 0:
+        raise ValueError("image dimensions must be positive")
+    if not pyramid_dir.is_dir():
+        raise FileNotFoundError(f"pyramid directory not found: {pyramid_dir}")
+
+    max_level = math.ceil(math.log2(max(width, height)))
+    target_w = max(1, min(width, max_width))
+    level = 0
+    while level < max_level and _level_dimensions(width, height, max_level, level)[0] < target_w:
+        level += 1
+    level_w, level_h = _level_dimensions(width, height, max_level, level)
+    cols = math.ceil(level_w / tile_size)
+    rows = math.ceil(level_h / tile_size)
+
+    level_dir = pyramid_dir / str(level)
+    canvas: Image.Image | None = None
+    for row in range(rows):
+        for col in range(cols):
+            tile_path = level_dir / str(col) / f"{row}.png"
+            if not tile_path.is_file():
+                continue
+            with Image.open(tile_path) as tile:
+                if canvas is None:
+                    mode = tile.mode if tile.mode in {"L", "RGB", "RGBA"} else "L"
+                    canvas = Image.new(mode, (level_w, level_h))
+                paste_img = tile if tile.mode == canvas.mode else tile.convert(canvas.mode)
+                canvas.paste(paste_img, (col * tile_size, row * tile_size))
+
+    if canvas is None:
+        raise FileNotFoundError(f"no tiles found for level {level} in {pyramid_dir}")
+
+    if level_w > target_w:
+        scaled_h = max(1, round(level_h * (target_w / level_w)))
+        canvas = canvas.resize((target_w, scaled_h), Image.Resampling.LANCZOS)
+
+    buffer = BytesIO()
+    try:
+        canvas.save(buffer, format="PNG", compress_level=1)
+        return buffer.getvalue()
+    finally:
+        canvas.close()
+
+
 def _image_mode(image: Image.Image) -> str:
     # The microscopy inputs are grayscale. Keeping them as L avoids turning a
     # 631M-pixel image into a multi-gigabyte RGBA buffer while building tiles.

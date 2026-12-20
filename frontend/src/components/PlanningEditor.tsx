@@ -35,6 +35,7 @@ import {
   Redo2,
   Crosshair,
   FileCode2,
+  Layers,
   Maximize2,
   MousePointer,
   Move,
@@ -56,6 +57,7 @@ import {SequenceOutput} from './SequenceOutput';
 import {TemplateUpload} from './TemplateUpload';
 import {GeneratingLoader} from './GeneratingLoader';
 import {InfoHint} from './InfoHint';
+import {PlanOverlayModal} from './PlanOverlayModal';
 import {sha256Hex} from '../hash';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
@@ -137,6 +139,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   );
   const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' && !plan?.targets.length ? 'targets' : 'browse');
   const [manualPairOpen, setManualPairOpen] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [splitLayout, setSplitLayout] = useState<'split' | 'stacked'>(() => {
     const preWide = info.pre[0] / Math.max(1, info.pre[1]) >= 2.2;
@@ -777,6 +780,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     active: splitLayout === 'stacked',
                     run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
                   },
+                  {
+                    label: t.planning.overlayPreview,
+                    icon: <Layers />,
+                    active: overlayOpen,
+                    disabled: !affineStats.valid,
+                    run: () => setOverlayOpen(true),
+                  },
                 ] : activeTab === 'targets' ? [
                   {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
                   {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
@@ -798,6 +808,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     active: splitLayout === 'stacked',
                     run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
                   }] : []),
+                  {
+                    label: t.planning.overlayPreview,
+                    icon: <Layers />,
+                    active: overlayOpen,
+                    disabled: !affineStats.valid,
+                    run: () => setOverlayOpen(true),
+                  },
                 ] : [
                   'sep' as const,
                   {label: t.planning.zoomIn, icon: <ZoomIn />, run: () => boardViewerRef.current?.zoomIn()},
@@ -1478,6 +1495,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           </div>
         </aside>
       </div>
+      <PlanOverlayModal
+        open={overlayOpen && affineStats.valid}
+        onClose={() => setOverlayOpen(false)}
+        id={id}
+        info={info}
+        pairs={pairs}
+      />
     </div>
   );
 }

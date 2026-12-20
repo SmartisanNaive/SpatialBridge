@@ -87,6 +87,15 @@ export function findNearestPointIndex(points: PlanPoint[], cursor: PlanPoint, ma
   return bestIndex;
 }
 
+export interface AffineMatrix {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  tx: number;
+  ty: number;
+}
+
 export type AffineResidualResult =
   | {valid: true; residuals: number[]; rmsPx: number; maxPx: number}
   | {valid: false; reason: 'few' | 'degenerate'};
@@ -111,9 +120,9 @@ function solveLinear3(a: number[][], b: number[]): number[] | null {
   return [m[0][3], m[1][3], m[2][3]];
 }
 
-/** Fit a 2D affine model in centered coordinates and return per-pair reprojection errors in board pixels. */
-export function computeAffineResiduals(pairs: PlanPair[]): AffineResidualResult {
-  if (pairs.length < 3) return {valid: false, reason: 'few'};
+/** Fit a 2D affine model mapping pre-MALDI pixels (x, y) to plate pixels (a*x + c*y + tx, b*x + d*y + ty). */
+export function fitAffineMatrix(pairs: PlanPair[]): AffineMatrix | null {
+  if (pairs.length < 3) return null;
   let mx = 0;
   let my = 0;
   for (const [[px, py]] of pairs) {
@@ -144,22 +153,36 @@ export function computeAffineResiduals(pairs: PlanPair[]): AffineResidualResult 
 
   const cx = solveLinear3(xtx, xtbx);
   const cy = solveLinear3(xtx, xtby);
-  if (!cx || !cy) return {valid: false, reason: 'degenerate'};
+  if (!cx || !cy) return null;
 
   const det = cx[0] * cy[1] - cx[1] * cy[0];
   const norm = Math.hypot(cx[0], cx[1], cy[0], cy[1]);
   if (!Number.isFinite(det) || Math.abs(det) < 1e-10 * Math.max(1, norm * norm)) {
-    return {valid: false, reason: 'degenerate'};
+    return null;
   }
+
+  return {
+    a: cx[0],
+    c: cx[1],
+    tx: cx[2] - cx[0] * mx - cx[1] * my,
+    b: cy[0],
+    d: cy[1],
+    ty: cy[2] - cy[0] * mx - cy[1] * my,
+  };
+}
+
+/** Fit a 2D affine model in centered coordinates and return per-pair reprojection errors in board pixels. */
+export function computeAffineResiduals(pairs: PlanPair[]): AffineResidualResult {
+  if (pairs.length < 3) return {valid: false, reason: 'few'};
+  const matrix = fitAffineMatrix(pairs);
+  if (!matrix) return {valid: false, reason: 'degenerate'};
 
   const residuals: number[] = [];
   let sumSq = 0;
   let maxPx = 0;
   for (const [[px, py], [bx, by]] of pairs) {
-    const dx = px - mx;
-    const dy = py - my;
-    const predX = cx[0] * dx + cx[1] * dy + cx[2];
-    const predY = cy[0] * dx + cy[1] * dy + cy[2];
+    const predX = matrix.a * px + matrix.c * py + matrix.tx;
+    const predY = matrix.b * px + matrix.d * py + matrix.ty;
     const err = Math.hypot(predX - bx, predY - by);
     residuals.push(err);
     sumSq += err * err;

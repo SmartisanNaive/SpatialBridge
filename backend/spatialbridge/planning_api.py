@@ -21,7 +21,7 @@ from .calibration import png_calibration, png_options, tiff_calibration
 from .ome_tiff import convert_tiff_to_png, is_tiff_path
 from .planning import Template, automatic_pairs, coordinates_csv, inside, pixel_preview, python_script
 from .registration import RegistrationError
-from .tiles import build_tile_pyramid
+from .tiles import build_tile_pyramid, stitch_pyramid_preview
 
 Role = Literal['pre', 'board', 'mis']
 CHUNK = 16 * 1024 * 1024
@@ -238,6 +238,18 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
         info = read(folder, 'ready.json')
         level = min((max(info['pre']) - 1).bit_length(), info['tileSize'].bit_length() - 1, 8)
         return FileResponse(folder / 'pre' / str(level) / '0' / '0.png', media_type='image/png')
+
+    @router.get('/{key}/preview/{role}')
+    def preview(key: uuid.UUID, role: Literal['pre', 'board'], max_width: int = 3200):
+        folder = directory(key)
+        info = read(folder, 'ready.json')
+        width, height = info[role]
+        clamped = max(256, min(4096, max_width))
+        try:
+            data = stitch_pyramid_preview(folder / role, width, height, info['tileSize'], clamped)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, 'missing') from exc
+        return Response(data, media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 
     @router.get('/{key}/tiles/{role}/{level}/{x}/{y}.png')
     def tile(key: uuid.UUID, role: Literal['pre', 'board'], level: int, x: int, y: int):

@@ -7,6 +7,7 @@ import {
   buildPlanExportFilename,
   computeAffineResiduals,
   findNearestPointIndex,
+  fitAffineMatrix,
   isBoardFilenameMismatch,
   parseTargets,
   planError,
@@ -68,6 +69,19 @@ test('computeAffineResiduals computes exact zero residuals for affine pairs and 
     assert.ok(exact.rmsPx < 1e-6);
     assert.ok(exact.maxPx < 1e-6);
   }
+  const mat = fitAffineMatrix([
+    [[10000, 10000], [21000, -28000]],
+    [[10100, 10000], [21200, -28000]],
+    [[10000, 10200], [21000, -28600]],
+    [[10050, 10100], [21100, -28300]],
+  ]);
+  assert.ok(mat !== null);
+  assert.ok(Math.abs(mat.a - 2) < 1e-9);
+  assert.ok(Math.abs(mat.b) < 1e-9);
+  assert.ok(Math.abs(mat.c) < 1e-9);
+  assert.ok(Math.abs(mat.d + 3) < 1e-9);
+  assert.ok(Math.abs(mat.tx - 1000) < 1e-6);
+  assert.ok(Math.abs(mat.ty - 2000) < 1e-6);
 });
 
 test('findNearestPointIndex, filename mismatch, prefix sanitization, and export naming work reliably', () => {

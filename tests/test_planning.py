@@ -330,3 +330,30 @@ def test_delete_plan(tmp_path):
         assert not folder.exists()
         assert client.get('/api/plans').json() == []
         assert client.delete(f'/api/plans/{key}').status_code == 404
+
+
+def test_plan_preview_stitches_pyramid(tmp_path):
+    from spatialbridge.tiles import build_tile_pyramid
+
+    key = uuid.uuid4().hex
+    folder = tmp_path / 'data' / 'plans' / key
+    folder.mkdir(parents=True)
+    src = folder / 'src.png'
+    Image.new('L', (640, 320), color=180).save(src)
+    board_manifest = build_tile_pyramid(src, folder / 'board')
+    pre_manifest = build_tile_pyramid(src, folder / 'pre')
+    info = dict(
+        names=dict(pre='pre.png', board='board.png', mis=None),
+        pre=[pre_manifest['width'], pre_manifest['height']],
+        board=[board_manifest['width'], board_manifest['height']],
+        tileSize=board_manifest['tile_size'],
+        image='', teach=[], areaCount=0, outlines=[], raster=None, method=None,
+    )
+    (folder / 'ready.json').write_text(json.dumps(info), encoding='utf-8')
+    with TestClient(create_app(tmp_path / 'data')) as client:
+        res = client.get(f'/api/plans/{key}/preview/pre?max_width=320')
+        assert res.status_code == 200
+        assert res.headers['content-type'] == 'image/png'
+        with Image.open(io.BytesIO(res.content)) as img:
+            assert img.size == (320, 160)
+        assert client.get(f'/api/plans/{key}/preview/board?max_width=1024').status_code == 200

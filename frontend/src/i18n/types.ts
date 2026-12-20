@@ -496,6 +496,16 @@ export interface Translations {
     autoAligning: string;
     autoAlignedNotice: (count: number) => string;
     manualFallbackTitle: string;
+    overlayPreview: string;
+    overlayTitle: string;
+    overlayBlend: string;
+    overlaySwipe: string;
+    overlayDiff: string;
+    overlayOpacity: string;
+    overlayShowPairs: string;
+    overlayFullView: string;
+    overlayDiffHint: string;
+    overlayLoadFailed: string;
     cancelPair: string;
     rePairBanner: (index: number) => string;
     pendingPairBanner: (x: string, y: string) => string;
