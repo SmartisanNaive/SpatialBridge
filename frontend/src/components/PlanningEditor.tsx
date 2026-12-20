@@ -107,9 +107,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [showBeam, setShowBeam] = useState(true);
   const [showAnchors, setShowAnchors] = useState(false);
   const [saved, setSaved] = useState<TargetPlan>(draft);
-  const [startedBlank] = useState(() => !info.names.mis);
   const [activeTab, setActiveTab] = useState<SidebarTab>(() =>
-    startedBlank || (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
+    (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
   );
   const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' ? (plan?.targets.length ? 'browse' : 'targets') : 'anchors');
   const [expanded, setExpanded] = useState(false);
@@ -511,7 +510,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
   const nextTab = activeTab === 'export' ? 'targets'
     : activeTab === 'targets' ? (pairs.length >= 3 && affineStats.valid ? 'export' : 'register')
-    : startedBlank && count ? 'export' : 'targets';
+    : 'targets';
   const registerBadge =
     pairs.length >= 3 && affineStats.valid ? (
       <Tag color="success">{pairs.length}</Tag>
@@ -557,11 +556,11 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     <div className="plan-steps" role="tablist" aria-label={t.planning.tagline} onKeyDown={handleTabListKeyDown}>
       {(
         [
-          {key: 'register', num: startedBlank ? '02' : '01', label: t.planning.tabRegistration, badge: registerBadge},
-          {key: 'targets', num: startedBlank ? '01' : '02', label: t.planning.tabTargets, badge: targetsBadge},
+          {key: 'register', num: '01', label: t.planning.tabRegistration, badge: registerBadge},
+          {key: 'targets', num: '02', label: t.planning.tabTargets, badge: targetsBadge},
           {key: 'export', num: '03', label: t.planning.tabExport, badge: exportBadge},
         ] as const
-      ).slice().sort((a, b) => a.num.localeCompare(b.num)).map((tab) => (
+      ).map((tab) => (
         <button
           key={tab.key}
           type="button"

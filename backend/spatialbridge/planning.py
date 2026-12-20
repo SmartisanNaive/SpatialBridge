@@ -104,6 +104,8 @@ def automatic_pairs(pre: Path, board: Path, window: tuple | None, hints: tuple |
         raise ValueError('markers')
     pre_gray, pre_scale = load_gray(pre)
     pre_markers = detect_markers(pre_gray)
+    if len(pre_markers) > 2:
+        pre_markers = select_two_markers(pre_markers, pre.name)
     matched = _ring_match(gray, candidates, pre_gray, pre_markers, scale, pre_scale)
     if matched is not None:
         return matched

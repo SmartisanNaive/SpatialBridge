@@ -383,6 +383,64 @@ def order_quad(points: np.ndarray) -> np.ndarray:
     return np.roll(ordered, -start, axis=0)
 
 
+def _extract_marker_candidates(binary: np.ndarray, shape: tuple[int, int], threshold: int) -> list[dict[str, Any]]:
+    contours, hierarchy = cv2.findContours(binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    if hierarchy is None:
+        return []
+    candidates: list[dict[str, Any]] = []
+    for index, contour in enumerate(contours):
+        area = cv2.contourArea(contour)
+        x, y, width, height = cv2.boundingRect(contour)
+        parent_index = hierarchy[0, index, 3]
+        if parent_index < 0 or area < 200 or not 0.65 < width / height < 1.4:
+            continue
+        quad = cv2.approxPolyDP(contour, 0.035 * cv2.arcLength(contour, True), True)
+        if len(quad) != 4 or not cv2.isContourConvex(quad):
+            continue
+        outer = contours[parent_index]
+        outer_area = cv2.contourArea(outer)
+        perimeter = cv2.arcLength(outer, True)
+        circularity = 4 * math.pi * outer_area / max(perimeter * perimeter, 1)
+        area_ratio = outer_area / area
+        if not 3 < area_ratio < 12:
+            continue
+        moments = cv2.moments(contour)
+        if not moments["m00"]:
+            continue
+        centre = np.array([moments["m10"] / moments["m00"], moments["m01"] / moments["m00"]])
+        # Surface texture inflates the perimeter of a real circle.
+        # Check its overall roundness using the convex hull instead.
+        # Solidity, complete bounds and a centred hole reject frames,
+        # clipped rings and contours joined to background texture.
+        hull = cv2.convexHull(outer)
+        hull_area = cv2.contourArea(hull)
+        hull_perimeter = cv2.arcLength(hull, True)
+        hull_circularity = 4 * math.pi * hull_area / max(hull_perimeter ** 2, 1)
+        ox, oy, ow, oh = cv2.boundingRect(outer)
+        outer_moments = cv2.moments(outer)
+        if not outer_moments["m00"]:
+            continue
+        outer_centre = np.array([outer_moments["m10"], outer_moments["m01"]]) / outer_moments["m00"]
+        if not (hull_circularity > 0.85 and outer_area / max(hull_area, 1) > 0.90
+                and 0.8 < ow / oh < 1.25
+                and ox > 0 and oy > 0
+                and ox + ow < shape[1] and oy + oh < shape[0]
+                and np.linalg.norm(centre - outer_centre) < 0.1 * min(ow, oh)):
+            continue
+        candidates.append({"score": circularity, "centre": centre, "corners": quad.reshape(4, 2).astype(float),
+                           "area_ratio": float(area_ratio), "threshold": threshold})
+    return candidates
+
+
+def _dedup_markers(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    candidates.sort(key=lambda item: item["score"], reverse=True)
+    unique: list[dict[str, Any]] = []
+    for item in candidates:
+        if all(np.linalg.norm(item["centre"] - seen["centre"]) > 50 for seen in unique):
+            unique.append(item)
+    return unique
+
+
 def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
     """Detect a square hole enclosed by a round outer contour in either polarity."""
     blurred = cv2.GaussianBlur(image, (5, 5), 0)
@@ -394,56 +452,39 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
     for threshold in thresholds:
         for polarity in (cv2.THRESH_BINARY, cv2.THRESH_BINARY_INV):
             _, binary = cv2.threshold(blurred, threshold, 255, polarity)
-            contours, hierarchy = cv2.findContours(binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-            if hierarchy is None:
-                continue
-            for index, contour in enumerate(contours):
-                area = cv2.contourArea(contour)
-                x, y, width, height = cv2.boundingRect(contour)
-                parent_index = hierarchy[0, index, 3]
-                if parent_index < 0 or area < 200 or not 0.65 < width / height < 1.4:
-                    continue
-                quad = cv2.approxPolyDP(contour, 0.035 * cv2.arcLength(contour, True), True)
-                if len(quad) != 4 or not cv2.isContourConvex(quad):
-                    continue
-                outer = contours[parent_index]
-                outer_area = cv2.contourArea(outer)
-                perimeter = cv2.arcLength(outer, True)
-                circularity = 4 * math.pi * outer_area / max(perimeter * perimeter, 1)
-                area_ratio = outer_area / area
-                if not 3 < area_ratio < 12:
-                    continue
-                moments = cv2.moments(contour)
-                if not moments["m00"]:
-                    continue
-                centre = np.array([moments["m10"] / moments["m00"], moments["m01"] / moments["m00"]])
-                # Surface texture inflates the perimeter of a real circle.
-                # Check its overall roundness using the convex hull instead.
-                # Solidity, complete bounds and a centred hole reject frames,
-                # clipped rings and contours joined to background texture.
-                hull = cv2.convexHull(outer)
-                hull_area = cv2.contourArea(hull)
-                hull_perimeter = cv2.arcLength(hull, True)
-                hull_circularity = 4 * math.pi * hull_area / max(hull_perimeter ** 2, 1)
-                ox, oy, ow, oh = cv2.boundingRect(outer)
-                outer_moments = cv2.moments(outer)
-                if not outer_moments["m00"]:
-                    continue
-                outer_centre = np.array([outer_moments["m10"], outer_moments["m01"]]) / outer_moments["m00"]
-                if not (hull_circularity > 0.85 and outer_area / max(hull_area, 1) > 0.90
-                        and 0.8 < ow / oh < 1.25
-                        and ox > 0 and oy > 0
-                        and ox + ow < image.shape[1] and oy + oh < image.shape[0]
-                        and np.linalg.norm(centre - outer_centre) < 0.1 * min(ow, oh)):
-                    continue
-                candidates.append({"score": circularity, "centre": centre, "corners": quad.reshape(4, 2).astype(float),
-                                   "area_ratio": float(area_ratio), "threshold": threshold})
-    candidates.sort(key=lambda item: item["score"], reverse=True)
-    unique: list[dict[str, Any]] = []
-    for item in candidates:
-        if all(np.linalg.norm(item["centre"] - seen["centre"]) > 50 for seen in unique):
-            unique.append(item)
-    return unique
+            candidates.extend(_extract_marker_candidates(binary, image.shape, threshold))
+    unique = _dedup_markers(candidates)
+    if len(unique) >= 2:
+        return unique
+
+    # Fallback 1: median smoothing + morphological opening breaks thin bridges
+    # (e.g., matrix crystals or fine scratches) on noisy plate images.
+    median = cv2.medianBlur(image, 7)
+    kernel_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    median_thresholds = sorted(set(range(35, 221, 15)) |
+                               set(int(value) for value in np.percentile(median, np.linspace(2, 98, 25))))
+    for threshold in median_thresholds:
+        for polarity in (cv2.THRESH_BINARY, cv2.THRESH_BINARY_INV):
+            _, binary = cv2.threshold(median, threshold, 255, polarity)
+            opened = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel_open)
+            candidates.extend(_extract_marker_candidates(opened, image.shape, threshold))
+    unique = _dedup_markers(candidates)
+    if len(unique) >= 2:
+        return unique
+
+    # Fallback 2: adaptive thresholding handles uneven shading and rings
+    # sitting close to dark scan bands or borders.
+    kernel_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    for block_size in (201, 401):
+        for offset in (-10, 5):
+            adaptive = cv2.adaptiveThreshold(
+                median, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, block_size, offset,
+            )
+            adaptive = cv2.morphologyEx(adaptive, cv2.MORPH_OPEN, kernel_open)
+            adaptive = cv2.morphologyEx(adaptive, cv2.MORPH_CLOSE, kernel_close)
+            candidates.extend(_extract_marker_candidates(adaptive, image.shape, 0))
+            candidates.extend(_extract_marker_candidates(255 - adaptive, image.shape, 0))
+    return _dedup_markers(candidates)
 
 
 def select_two_markers(markers: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
