@@ -57,7 +57,7 @@ import {SequenceOutput} from './SequenceOutput';
 import {TemplateUpload} from './TemplateUpload';
 import {GeneratingLoader} from './GeneratingLoader';
 import {InfoHint} from './InfoHint';
-import {PlanOverlayModal} from './PlanOverlayModal';
+import {PlanOverlayView} from './PlanOverlayView';
 import {sha256Hex} from '../hash';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
@@ -218,6 +218,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     setHoveredTarget(-1);
     setFocusPair({});
     setExpanded(false);
+    if (tab === 'export') setOverlayOpen(false);
     switchMode(tab === 'targets' && !records.length ? 'targets' : 'browse');
   };
 
@@ -785,7 +786,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     icon: <Layers />,
                     active: overlayOpen,
                     disabled: !affineStats.valid,
-                    run: () => setOverlayOpen(true),
+                    run: () => setOverlayOpen((prev) => !prev),
                   },
                 ] : activeTab === 'targets' ? [
                   {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
@@ -813,7 +814,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     icon: <Layers />,
                     active: overlayOpen,
                     disabled: !affineStats.valid,
-                    run: () => setOverlayOpen(true),
+                    run: () => setOverlayOpen((prev) => !prev),
                   },
                 ] : [
                   'sep' as const,
@@ -832,9 +833,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
             </div>
           <div
             ref={viewportsRef}
-            className={`plan-viewports layout-${layout}${resizingSplit ? ' is-resizing' : ''}`}
+            className={`plan-viewports layout-${overlayOpen && affineStats.valid && activeTab !== 'export' ? 'pre' : layout}${resizingSplit ? ' is-resizing' : ''}`}
             style={
-              layout === 'split'
+              layout === 'split' && !(overlayOpen && affineStats.valid && activeTab !== 'export')
                 ? ({
                     '--plan-split-fr': `${splitRatio}fr`,
                     '--plan-split-rest-fr': `${1 - splitRatio}fr`,
@@ -842,7 +843,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 : undefined
             }
           >
-            {rolesToRender.map((role, roleIdx) => {
+            {overlayOpen && affineStats.valid && activeTab !== 'export' ? (
+              <PlanOverlayView
+                id={id}
+                info={info}
+                pairs={pairs}
+                onClose={() => setOverlayOpen(false)}
+              />
+            ) : rolesToRender.map((role, roleIdx) => {
               const isBoard = role === 'board';
               const viewerRef = isBoard ? boardViewerRef : preViewerRef;
               return (
@@ -1495,13 +1503,6 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           </div>
         </aside>
       </div>
-      <PlanOverlayModal
-        open={overlayOpen && affineStats.valid}
-        onClose={() => setOverlayOpen(false)}
-        id={id}
-        info={info}
-        pairs={pairs}
-      />
     </div>
   );
 }

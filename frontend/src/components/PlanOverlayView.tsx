@@ -1,11 +1,11 @@
 import {type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Button, Checkbox, Modal, Segmented, Slider, Spin, Tooltip} from 'antd';
-import {Maximize2, ZoomIn, ZoomOut} from 'lucide-react';
+import {Alert, Checkbox, Segmented, Slider, Spin, Tooltip} from 'antd';
+import {Maximize2, X, ZoomIn, ZoomOut} from 'lucide-react';
 import {apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
 import {fitAffineMatrix} from '../planning';
 import type {PlanInfo, PlanPair} from '../types';
-import './PlanOverlayModal.css';
+import './PlanOverlayView.css';
 
 type OverlayMode = 'blend' | 'swipe' | 'diff';
 
@@ -52,15 +52,14 @@ function tintGrayscale(img: HTMLImageElement, rScale: number, gScale: number, bS
   return canvas;
 }
 
-interface PlanOverlayModalProps {
-  open: boolean;
-  onClose: () => void;
+interface PlanOverlayViewProps {
   id: string;
   info: PlanInfo;
   pairs: PlanPair[];
+  onClose: () => void;
 }
 
-export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayModalProps) {
+export function PlanOverlayView({id, info, pairs, onClose}: PlanOverlayViewProps) {
   const {t} = useI18n();
   const [mode, setMode] = useState<OverlayMode>('blend');
   const [opacity, setOpacity] = useState(50);
@@ -117,6 +116,7 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
     ctx.clearRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = scale < 3;
 
+    // Working plate is always the base layer underneath the warped micrograph.
     if (mode === 'diff') {
       ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
       ctx.drawImage(boardCyan, 0, 0);
@@ -127,15 +127,10 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
       ctx.restore();
     } else if (mode === 'swipe') {
       const splitX = Math.max(0, Math.min(w, w * swipeRatio));
-      // Left: working plate
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, splitX, h);
-      ctx.clip();
+      // Full working plate base layer
       ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
       ctx.drawImage(board, 0, 0);
-      ctx.restore();
-      // Right: warped pre-MALDI micrograph
+      // Warped micrograph peeled on the right side of the divider
       ctx.save();
       ctx.beginPath();
       ctx.rect(splitX, 0, w - splitX, h);
@@ -164,7 +159,6 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
         const wy = ty + (matrix.b * px + matrix.d * py + matrix.ty) * sBy * scale;
         if (sx < -40 || sy < -40 || sx > w + 40 || sy > h + 40) continue;
 
-        // Plate point (cyan ring)
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = 'rgba(12, 18, 16, 0.85)';
         ctx.beginPath();
@@ -176,7 +170,6 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
         ctx.arc(sx, sy, 5, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Warped micrograph point (green crosshair)
         ctx.strokeStyle = '#4ad2a3';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -258,7 +251,6 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
   }, [draw, images, info.board, pairs]);
 
   useEffect(() => {
-    if (!open) return;
     let active = true;
     setLoadFailed(false);
     setImages(null);
@@ -277,21 +269,21 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
     return () => {
       active = false;
     };
-  }, [open, id]);
+  }, [id]);
 
   useEffect(() => {
-    if (!open || !images) return;
+    if (!images) return;
     fitToView();
     const stage = stageRef.current;
     if (!stage || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => fitToView());
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [open, images, fitToView]);
+  }, [images, fitToView]);
 
   useEffect(() => {
-    if (open && images) draw();
-  }, [open, images, draw]);
+    if (images) draw();
+  }, [images, draw]);
 
   const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
     const stage = stageRef.current;
@@ -356,69 +348,75 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
   }, []);
 
   return (
-    <Modal
-      open={open}
-      onCancel={onClose}
-      footer={null}
-      width="min(1160px, 94vw)"
-      centered
-      destroyOnClose
-      className="plan-overlay-modal"
-      title={<TranslatedText text={t.planning.overlayTitle} />}
-    >
-      <div className="plan-overlay-toolbar">
-        <Segmented<OverlayMode>
-          size="small"
-          value={mode}
-          onChange={setMode}
-          options={[
-            {value: 'blend', label: <TranslatedText text={t.planning.overlayBlend} />},
-            {value: 'swipe', label: <TranslatedText text={t.planning.overlaySwipe} />},
-            {value: 'diff', label: <TranslatedText text={t.planning.overlayDiff} />},
-          ]}
-        />
+    <section className="plan-viewport-card plan-overlay-card" aria-label={t.planning.overlayTitle}>
+      <header className="plan-viewport-head plan-overlay-head">
+        <div className="plan-overlay-head-left">
+          <strong><TranslatedText text={t.planning.overlayTitle} /></strong>
+          <Segmented<OverlayMode>
+            size="small"
+            value={mode}
+            onChange={setMode}
+            className="plan-overlay-segmented"
+            options={[
+              {value: 'blend', label: <TranslatedText text={t.planning.overlayBlend} />},
+              {value: 'swipe', label: <TranslatedText text={t.planning.overlaySwipe} />},
+              {value: 'diff', label: <TranslatedText text={t.planning.overlayDiff} />},
+            ]}
+          />
+          {mode === 'blend' && (
+            <div className="plan-overlay-opacity">
+              <span><TranslatedText text={t.planning.overlayOpacity} /></span>
+              <Slider
+                min={0}
+                max={100}
+                value={opacity}
+                onChange={setOpacity}
+                tooltip={{formatter: (v) => `${v}%`}}
+              />
+              <small>{opacity}%</small>
+            </div>
+          )}
+          {mode === 'diff' && (
+            <span className="plan-overlay-diff-hint">
+              <TranslatedText text={t.planning.overlayDiffHint} />
+            </span>
+          )}
+        </div>
 
-        {mode === 'blend' && (
-          <div className="plan-overlay-opacity">
-            <span><TranslatedText text={t.planning.overlayOpacity} /></span>
-            <Slider
-              min={0}
-              max={100}
-              value={opacity}
-              onChange={setOpacity}
-              tooltip={{formatter: (v) => `${v}%`}}
-            />
-            <small>{opacity}%</small>
-          </div>
-        )}
-
-        {mode === 'diff' && (
-          <span className="plan-overlay-diff-hint">
-            <TranslatedText text={t.planning.overlayDiffHint} />
-          </span>
-        )}
-
-        <div className="plan-overlay-right">
-          <Checkbox checked={showPairs} onChange={(e) => setShowPairs(e.target.checked)}>
+        <div className="plan-viewport-actions">
+          <Checkbox
+            className="plan-overlay-check"
+            checked={showPairs}
+            onChange={(e) => setShowPairs(e.target.checked)}
+          >
             <TranslatedText text={t.planning.overlayShowPairs} />
           </Checkbox>
-          <div className="plan-overlay-zoom">
-            <Tooltip title={t.planning.zoomOut}>
-              <Button size="small" icon={<ZoomOut size={13} />} aria-label={t.planning.zoomOut} onClick={() => zoomAt(1 / 1.25)} />
-            </Tooltip>
-            <Tooltip title={t.planning.zoomIn}>
-              <Button size="small" icon={<ZoomIn size={13} />} aria-label={t.planning.zoomIn} onClick={() => zoomAt(1.25)} />
-            </Tooltip>
-            <Tooltip title={t.planning.fitView}>
-              <Button size="small" icon={<Maximize2 size={13} />} aria-label={t.planning.fitView} onClick={fitToView} />
-            </Tooltip>
-          </div>
+          <Tooltip title={t.planning.zoomOut}>
+            <button type="button" className="plan-vp-btn" onClick={() => zoomAt(1 / 1.25)} aria-label={t.planning.zoomOut}>
+              <ZoomOut size={13} />
+            </button>
+          </Tooltip>
+          <Tooltip title={t.planning.zoomIn}>
+            <button type="button" className="plan-vp-btn" onClick={() => zoomAt(1.25)} aria-label={t.planning.zoomIn}>
+              <ZoomIn size={13} />
+            </button>
+          </Tooltip>
+          <Tooltip title={t.planning.fitView}>
+            <button type="button" className="plan-vp-btn" onClick={fitToView} aria-label={t.planning.fitView}>
+              <Maximize2 size={13} />
+            </button>
+          </Tooltip>
+          <Tooltip title={t.common.cancel}>
+            <button type="button" className="plan-vp-btn" onClick={onClose} aria-label={t.common.cancel}>
+              <X size={14} />
+            </button>
+          </Tooltip>
         </div>
-      </div>
+      </header>
 
       <div
         ref={stageRef}
-        className="plan-overlay-stage"
+        className="plan-viewport-body plan-overlay-stage"
         onWheel={handleWheel}
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
@@ -470,16 +468,16 @@ export function PlanOverlayModal({open, onClose, id, info, pairs}: PlanOverlayMo
 
       {pairs.length > 0 && images && (
         <div className="plan-overlay-jumps">
-          <Button size="small" onClick={fitToView}>
+          <button type="button" className="plan-overlay-jump-btn" onClick={fitToView}>
             <TranslatedText text={t.planning.overlayFullView} />
-          </Button>
+          </button>
           {pairs.map((_, i) => (
-            <Button key={i} size="small" onClick={() => focusPair(i)}>
+            <button key={i} type="button" className="plan-overlay-jump-btn" onClick={() => focusPair(i)}>
               A{i + 1}
-            </Button>
+            </button>
           ))}
         </div>
       )}
-    </Modal>
+    </section>
   );
 }
