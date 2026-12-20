@@ -841,8 +841,16 @@ def create_app(
 
     @app.delete("/api/projects/{project_id}")
     def delete_project(project_id: str) -> dict[str, object]:
+        project = store.get_project(project_id)
+        if not project:
+            raise HTTPException(404, "Project not found")
+        if project["status"] in ("queued", "running"):
+            raise HTTPException(409, "Project is currently processing")
         if not store.delete_project(project_id):
             raise HTTPException(404, "Project not found")
+        upload_id = project.get("upload_id")
+        if upload_id and not store.get_upload(upload_id):
+            upload_locks.pop(upload_id, None)
         return {"deleted": True, "id": project_id}
 
     @app.get("/api/projects/{project_id}/report")

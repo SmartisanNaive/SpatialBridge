@@ -425,7 +425,7 @@ def test_moved_project_can_render_its_cached_preview(tmp_path, preview_reference
         assert response.headers["content-type"] == "image/png"
 
 
-def test_soft_delete_project_hides_record_and_keeps_files(tmp_path):
+def test_hard_delete_project_removes_record_and_managed_files_but_keeps_external_source(tmp_path):
     source_dir = tmp_path / "source"
     source_dir.mkdir()
     source_file = source_dir / "before.png"
@@ -436,38 +436,99 @@ def test_soft_delete_project_hides_record_and_keeps_files(tmp_path):
     project_file.parent.mkdir(parents=True)
     project_file.write_text("{}", encoding="utf-8")
 
+    sibling_file = data_dir / "projects" / "proj-2" / "report.json"
+    sibling_file.parent.mkdir(parents=True)
+    sibling_file.write_text("{}", encoding="utf-8")
+
+    upload_file = data_dir / "uploads" / "up-1" / "pre.png"
+    upload_file.parent.mkdir(parents=True)
+    upload_file.write_bytes(b"uploaded-copy")
+
     store = Store(data_dir)
     store.create_project("proj-1", str(source_dir), "Sample 1")
     store.create_project("proj-2", str(source_dir), "Sample 2")
     store.update_project("proj-1", "ready", {"report": {"sources": []}})
     store.update_project("proj-2", "ready", {"report": {"sources": []}})
+    store.save_view("proj-1", {"x": 1})
+    store.create_upload("up-1", "Uploaded", [{"id": "f1", "role": "pre", "filename": "pre.png", "size": 13, "chunk_size": 13, "total_chunks": 1}])
+    store.finalize_upload("up-1", "proj-up", "data://uploads/up-1", [{"file_id": "f1", "path": "data://uploads/up-1/pre.png"}])
+    store.update_project("proj-up", "ready", {"report": {"sources": []}})
     store.close()
 
     with TestClient(create_app(data_dir)) as client:
         before_ids = [item["id"] for item in client.get("/api/projects").json()]
-        assert set(before_ids) == {"proj-1", "proj-2"}
+        assert set(before_ids) == {"proj-1", "proj-2", "proj-up"}
 
         deleted = client.delete("/api/projects/proj-1")
         assert deleted.status_code == 200
         assert deleted.json() == {"deleted": True, "id": "proj-1"}
-
-        # Deleted record is hidden from list and detail APIs, and repeating delete returns 404.
-        after_ids = [item["id"] for item in client.get("/api/projects").json()]
-        assert after_ids == ["proj-2"]
         assert client.get("/api/projects/proj-1").status_code == 404
         assert client.delete("/api/projects/proj-1").status_code == 404
 
-    # Both source files and generated project files remain untouched on disk.
-    assert source_file.read_bytes() == b"source-data"
-    assert project_file.read_text(encoding="utf-8") == "{}"
+        deleted_upload = client.delete("/api/projects/proj-up")
+        assert deleted_upload.status_code == 200
 
-    # The row still exists in SQLite with deleted_at set.
+        after_ids = [item["id"] for item in client.get("/api/projects").json()]
+        assert after_ids == ["proj-2"]
+
+    # External source files and sibling project files remain untouched.
+    assert source_file.read_bytes() == b"source-data"
+    assert sibling_file.read_text(encoding="utf-8") == "{}"
+
+    # Managed project and unshared upload directories are removed from disk.
+    assert not project_file.parent.exists()
+    assert not upload_file.parent.exists()
+
+    # Rows are physically removed from SQLite (even with include_deleted=True).
     verify_store = Store(data_dir)
-    assert verify_store.get_project("proj-1") is None
-    deleted_row = verify_store.get_project("proj-1", include_deleted=True)
-    assert deleted_row is not None
-    assert deleted_row["deleted_at"]
+    assert verify_store.get_project("proj-1", include_deleted=True) is None
+    assert verify_store.get_project("proj-up", include_deleted=True) is None
+    assert verify_store.get_view("proj-1") is None
+    assert verify_store.get_upload("up-1") is None
     verify_store.close()
+
+
+def test_hard_delete_shared_upload_keeps_upload_dir_until_last_project_deleted(tmp_path):
+    data_dir = tmp_path / "data"
+    upload_file = data_dir / "uploads" / "up-shared" / "pre.png"
+    upload_file.parent.mkdir(parents=True)
+    upload_file.write_bytes(b"shared-upload")
+
+    store = Store(data_dir)
+    store.create_upload("up-shared", "Shared", [{"id": "f1", "role": "pre", "filename": "pre.png", "size": 13, "chunk_size": 13, "total_chunks": 1}])
+    store.finalize_upload("up-shared", "p-1", "data://uploads/up-shared", [{"file_id": "f1", "path": "data://uploads/up-shared/pre.png"}])
+    store.update_project("p-1", "ready", {"report": {"sources": []}})
+    store.create_project("p-2", "data://uploads/up-shared", "Shared Retry", import_type="upload", upload_id="up-shared")
+    store.update_project("p-2", "ready", {"report": {"sources": []}})
+
+    assert store.delete_project("p-1") is True
+    assert upload_file.exists()
+    assert store.get_upload("up-shared") is not None
+
+    assert store.delete_project("p-2") is True
+    assert not upload_file.parent.exists()
+    assert store.get_upload("up-shared") is None
+    store.close()
+
+
+def test_delete_active_project_returns_409(tmp_path):
+    data_dir = tmp_path / "data"
+    store = Store(data_dir)
+    store.create_project("proj-running", str(tmp_path / "source"), "Running")
+    store.update_project("proj-running", "running", {"progress": {"stage": "working"}})
+    store.close()
+
+    with TestClient(create_app(data_dir)) as client:
+        # Store.__init__ marks interrupted running jobs as failed on restart,
+        # so re-mark in SQLite to simulate an active worker.
+        writer = Store(data_dir)
+        try:
+            writer.update_project("proj-running", "running", {"progress": {"stage": "working"}})
+            resp = client.delete("/api/projects/proj-running")
+            assert resp.status_code == 409
+            assert writer.get_project("proj-running") is not None
+        finally:
+            writer.close()
 
 
 def test_soft_deleted_active_project_is_not_reused(tmp_path):

@@ -204,15 +204,51 @@ class Store:
             rows = self.db.execute(query).fetchall()
         return [self._project_from_row(r) for r in rows]
 
+    def _safe_child_dir(self, parent: Path, child_id: str) -> Path | None:
+        if not child_id or child_id in (".", "..") or "/" in child_id or "\\" in child_id:
+            return None
+        resolved_parent = parent.resolve()
+        candidate = (resolved_parent / child_id).resolve()
+        if candidate.parent != resolved_parent:
+            return None
+        return candidate
+
     def delete_project(self, project_id: str) -> bool:
-        """Soft-delete a project record without deleting any files on disk."""
+        """Hard-delete a project record, related metadata, and managed files under data_dir.
+
+        External directory-import sources outside data_dir are never modified.
+        """
+        delete_upload_id: str | None = None
         with self._lock:
-            cursor = self.db.execute(
-                "UPDATE projects SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-                (datetime.now(timezone.utc).isoformat(), project_id),
-            )
+            row = self.db.execute(
+                "SELECT id, upload_id FROM projects WHERE id=?",
+                (project_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            upload_id = row["upload_id"]
+            self.db.execute("DELETE FROM saved_views WHERE project_id=?", (project_id,))
+            self.db.execute("DELETE FROM projects WHERE id=?", (project_id,))
+            if upload_id:
+                other = self.db.execute(
+                    "SELECT 1 FROM projects WHERE upload_id=? LIMIT 1",
+                    (upload_id,),
+                ).fetchone()
+                if other is None:
+                    self.db.execute("DELETE FROM upload_chunks WHERE upload_id=?", (upload_id,))
+                    self.db.execute("DELETE FROM upload_files WHERE upload_id=?", (upload_id,))
+                    self.db.execute("DELETE FROM uploads WHERE id=?", (upload_id,))
+                    delete_upload_id = upload_id
             self.db.commit()
-            return cursor.rowcount == 1
+
+        project_dir = self._safe_child_dir(self.data_dir / "projects", project_id)
+        if project_dir is not None and project_dir.exists():
+            shutil.rmtree(project_dir)
+        if delete_upload_id is not None:
+            upload_dir = self._safe_child_dir(self.data_dir / "uploads", delete_upload_id)
+            if upload_dir is not None and upload_dir.exists():
+                shutil.rmtree(upload_dir)
+        return True
 
     def create_upload(self, upload_id: str, project_name: str | None, files: list[dict[str, Any]]) -> dict[str, Any]:
         created = datetime.now(timezone.utc)
