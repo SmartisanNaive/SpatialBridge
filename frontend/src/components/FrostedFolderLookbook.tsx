@@ -40,6 +40,7 @@ export interface FrostedFolderLookbookProps {
   paper?: string;
   background?: string;
   surface?: 'dark' | 'light';
+  showHint?: boolean;
   topBarHeight?: number;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -60,6 +61,7 @@ export function FrostedFolderLookbook({
   paper = '#f3f7f6',
   background = '#080d0b',
   surface = 'dark',
+  showHint = true,
   topBarHeight = 58,
   defaultOpen = false,
   onOpenChange,
@@ -195,7 +197,7 @@ export function FrostedFolderLookbook({
     const ro = new ResizeObserver((entries) => {
       const r = entries[0].contentRect;
       if (r.width < 10 || r.height < 10) return;
-      const lay = layoutFor(r.width, r.height, n, topBarHeight);
+      const lay = layoutFor(r.width, r.height, n, topBarHeight, showHint);
       motion.current.layout = lay;
       if (motion.current.state.prints.length !== n) {
         motion.current.state = restState(n, motion.current.open);
@@ -210,7 +212,7 @@ export function FrostedFolderLookbook({
       cancelAnimationFrame(motion.current.raf);
       motion.current.raf = 0;
     };
-  }, [n, topBarHeight, kick]);
+  }, [n, topBarHeight, showHint, kick]);
 
   React.useLayoutEffect(() => {
     paint();
@@ -295,7 +297,18 @@ export function FrostedFolderLookbook({
           ref={shellRef}
           className="ffl-shell"
           style={{width: fw, height: fh}}
+          role={showHint ? undefined : 'button'}
+          tabIndex={showHint ? undefined : 0}
+          aria-expanded={showHint ? undefined : open}
+          aria-label={showHint ? undefined : open ? closeLabel : openLabel}
           onClick={() => toggle()}
+          onKeyDown={(e) => {
+            if (showHint || e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggle();
+            }
+          }}
           onPointerEnter={onHover(1)}
           onPointerLeave={onHover(0)}
         >
@@ -528,16 +541,18 @@ export function FrostedFolderLookbook({
         </div>
       </div>
 
-      <button
-        type="button"
-        className="ffl-hint"
-        style={{bottom: layout ? layout.vp : 20, height: FOLDER_HINT_H}}
-        aria-expanded={open}
-        onClick={() => toggle()}
-      >
-        <i aria-hidden="true" />
-        {open ? closeLabel : openLabel}
-      </button>
+      {showHint ? (
+        <button
+          type="button"
+          className="ffl-hint"
+          style={{bottom: layout ? layout.vp : 20, height: FOLDER_HINT_H}}
+          aria-expanded={open}
+          onClick={() => toggle()}
+        >
+          <i aria-hidden="true" />
+          {open ? closeLabel : openLabel}
+        </button>
+      ) : null}
     </div>
   );
 }

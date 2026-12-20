@@ -34,7 +34,13 @@
   top: 0;
   perspective: 2600px;
   cursor: pointer;
+  border-radius: 3px 11px 11px 3px;
   -webkit-tap-highlight-color: transparent;
+}
+
+.ffl-shell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ffl-tint) 82%, #204e43);
+  outline-offset: 8px;
 }
 
 .ffl-back {

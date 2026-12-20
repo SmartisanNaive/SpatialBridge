@@ -47,6 +47,7 @@ export function WorkspaceHome() {
           paper="#fbfcfb"
           background="transparent"
           surface="light"
+          showHint={false}
           height="100dvh"
         />
       </main>

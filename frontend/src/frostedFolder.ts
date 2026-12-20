@@ -74,14 +74,15 @@ export interface FolderPose {
   prints: Array<{x: number; y: number; r: number; p: number}>;
 }
 
-export function layoutFor(W: number, H: number, n: number, topBarHeight = 58): FolderLayout {
+export function layoutFor(W: number, H: number, n: number, topBarHeight = 58, showHint = true): FolderLayout {
   const safeN = Math.max(0, n);
   const compact = W < 700;
   const g = compact ? 16 : W < 1100 ? 40 : 56;
   const vp = compact ? 18 : 26;
   const topInset = topBarHeight + (compact ? 8 : 16);
-  // Centre the folder between the bottom of the top header and the hint button.
-  const hintTop = H - vp - FOLDER_HINT_H;
+  const hintReserve = showHint ? FOLDER_HINT_H : 0;
+  // Centre the folder between the bottom of the top header and the bottom edge / hint button.
+  const hintTop = H - vp - hintReserve;
   const areaH = Math.max(160, hintTop - topInset);
   const cy = topInset + areaH / 2;
 
