@@ -50,8 +50,8 @@ export const en: Translations = {
     folderLine: 'MALDI-MSI · Workflow',
     openFolder: 'Open dossier',
     closeFolder: 'Close dossier',
-    beforeAlt: 'Schematic of pre-acquisition microscopy target grid and fiducials',
-    afterAlt: 'Schematic of post-acquisition ablation crater lattice aligned with ion map and mass spectrum',
+    beforeAlt: 'Schematic of pre-acquisition phase-contrast microscopy showing targeted bacteria and archaea cells',
+    afterAlt: 'Schematic of post-acquisition microbial ablation lattice aligned with dual-color ion map and comparative mass spectra',
   },
   home: {
     brandSubtitle: 'Bridge sight and spectrum.',

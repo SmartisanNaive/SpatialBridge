@@ -50,8 +50,8 @@ export const zh: Translations = {
     folderLine: 'MALDI-MSI · 空间工作流',
     openFolder: '打开文件夹',
     closeFolder: '合上文件夹',
-    beforeAlt: '采集前显微图目标网格与定位标记示意图',
-    afterAlt: '采集后灼烧坑点阵、离子热图与质谱曲线配准示意图',
+    beforeAlt: '采集前古菌与细菌单细胞相差显微图及靶点定位标记示意图',
+    afterAlt: '采集后微生物激光灼烧点阵、双色离子热图与细菌古菌质谱峰对比示意图',
   },
   home: {
     brandSubtitle: '见微，知质。',
