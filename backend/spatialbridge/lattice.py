@@ -311,6 +311,25 @@ def _regional_errors(residual: np.ndarray, inputs: np.ndarray, bins: int = 8) ->
     return result
 
 
+def _corner_errors(residual: np.ndarray, inputs: np.ndarray, minimum_count: int = 6) -> list[dict[str, Any]]:
+    """Measure each spatial corner independently to catch local mirroring."""
+    if not len(residual):
+        return []
+    centre = np.median(inputs, axis=0)
+    result: list[dict[str, Any]] = []
+    for index, (left, top) in enumerate(((True, True), (False, True), (True, False), (False, False))):
+        selected = ((inputs[:, 0] <= centre[0]) if left else (inputs[:, 0] >= centre[0])) & \
+                   ((inputs[:, 1] <= centre[1]) if top else (inputs[:, 1] >= centre[1]))
+        count = int(selected.sum())
+        if count < minimum_count:
+            continue
+        result.append({"index": index, "count": count, "input_bbox": [
+            float(inputs[selected, 0].min()), float(inputs[selected, 1].min()),
+            float(inputs[selected, 0].max()), float(inputs[selected, 1].max()),
+        ], **_stats(residual[selected])})
+    return result
+
+
 def _segments_intersect(first: np.ndarray, second: np.ndarray, third: np.ndarray, fourth: np.ndarray) -> bool:
     def orientation(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
         first = b - a
@@ -583,12 +602,15 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
         residual = np.linalg.norm(predicted - matched_points, axis=1)
         holdout_residual = residual[holdout]
         region = _regional_errors(holdout_residual, matched_indexed[holdout])
+        corners = _corner_errors(holdout_residual, matched_indexed[holdout])
         health = _model_health(validation_model, domain, pitch)
         candidate_results.append({"degree": degree, "model": validation_model,
                                   "validation": {
                                       **_stats(holdout_residual), "holdout_count": int(holdout.sum()),
                                       "train_count": int((~holdout).sum()), "regional": region,
                                       "max_regional_p95_px": float(max((item["p95_px"] for item in region), default=float("nan"))),
+                                      "corners": corners,
+                                      "max_corner_p95_px": float(max((item["p95_px"] for item in corners), default=float("nan"))),
                                   }, "health": health})
     details["optical_validation"] = {
         "passed": False,
@@ -598,6 +620,8 @@ def fit_optical_lattice(image: np.ndarray, scale: float, pitch: float,
     passing = [item for item in candidate_results if item["validation"]["p95_px"] <= pitch * .25 and
                item["validation"]["median_px"] <= pitch * .12 and
                item["validation"]["max_regional_p95_px"] <= pitch * .35 and
+               (not item["validation"]["corners"] or
+                item["validation"]["max_corner_p95_px"] <= pitch * .35) and
                not item["health"]["folding_rejected"] and not item["health"]["boundary_rejected"]]
     selected = passing[0] if passing else None
     if selected is None:

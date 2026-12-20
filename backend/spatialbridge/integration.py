@@ -1219,20 +1219,30 @@ def _write_registration_review(project_dir: Path, prepared: dict[str, Any], worl
     review["revision"] = hashlib.sha256(json.dumps(revision_data, sort_keys=True).encode()).hexdigest()[:20]
     scale = float(prepared["scale"])
     image = np.asarray(prepared["image"], dtype=np.uint8)
-    reference = transform_points(np.asarray(candidates[0]["world_to_after"]), world) * scale
-    minimum, maximum = reference.min(axis=0), reference.max(axis=0)
-    windows = np.array([[minimum[0], minimum[1]], [maximum[0], minimum[1]],
-                        [minimum[0], maximum[1]], [maximum[0], maximum[1]]])
+    finite_world = np.isfinite(world).all(axis=1)
+    if not finite_world.any():
+        return []
+    minimum, maximum = world[finite_world].min(axis=0), world[finite_world].max(axis=0)
+    logical_corners = np.array([
+        [minimum[0], minimum[1]], [maximum[0], minimum[1]],
+        [minimum[0], maximum[1]], [maximum[0], maximum[1]],
+    ], dtype=float)
     artifact_dir = project_dir / "validation"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     artifacts = []
-    corner_labels = ("Top-Left", "Top-Right", "Bottom-Left", "Bottom-Right")
+    # The labels describe acquisition-space corners. Their optical locations
+    # must be projected independently for every candidate. Reusing the first
+    # candidate's screen-space windows makes mirrored or axis-swapped candidates
+    # look as if their point identities were wrong.
+    corner_labels = ("Grid TL", "Grid TR", "Grid BL", "Grid BR")
     for candidate in candidates:
         matrix = np.asarray(candidate["world_to_after"], dtype=float)
         points = transform_points(matrix, world) * scale
+        projected_corners = transform_points(matrix, logical_corners) * scale
+        candidate["logical_corners_after"] = projected_corners.tolist()
         hull = cv2.convexHull(points.astype(np.float32)).reshape(-1, 2)
         canvas = np.full((452, 1536, 3), 248, dtype=np.uint8)
-        for index, centre in enumerate(windows):
+        for index, centre in enumerate(projected_corners):
             left, top = np.rint(centre - 96).astype(int)
             crop = Image.fromarray(image).crop((left, top, left + 192, top + 192)).convert("RGB")
             tile = cv2.cvtColor(
@@ -1436,7 +1446,12 @@ def build_spatial_mapping(project_dir: Path, pre: Path, after: Path, maldi_path:
     lattice = fit_optical_lattice(
         np.asarray(prepared_response["image"], dtype=np.uint8), float(prepared_response["scale"]), expected_pitch,
         original, raster, world, base_world_to_after, primary_raster_hint, typical_size,
-        seed_direction_resolved="structural_correlation" in heat_to_after_independent.metric,
+        # Structural image correlation identifies the optical region and a
+        # coarse transform. It cannot establish SBD row/column identity because
+        # the two fiducials and their square holes are mirror-symmetric. Let the
+        # connected lattice plus the sparse SBD outline resolve signs and offset
+        # instead of freezing a potentially mirrored structural hypothesis.
+        seed_direction_resolved=False,
         selected_candidate=registration_choice, diagnostics=lattice_diagnostics,
     )
     if registration_choice is not None and not lattice_diagnostics.get("registration_review", {}).get("selected_id"):

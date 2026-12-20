@@ -115,6 +115,8 @@ def test_project_build_exports_candidate_previews_from_synthetic_data(tmp_path):
     for candidate in review["candidates"]:
         preview = project / candidate["preview"]
         assert preview.is_file()
+        assert len(candidate["logical_corners_after"]) == 4
+        assert all(len(point) == 2 for point in candidate["logical_corners_after"])
         with Image.open(preview) as image:
             assert image.size == (1536, 452)
     assert json.loads((project / "report.json").read_text(encoding="utf-8"))["spatial_mapping"]["registration_review"] == review
