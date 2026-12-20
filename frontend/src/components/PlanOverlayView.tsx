@@ -130,8 +130,9 @@ export function PlanOverlayView({id, info, pairs, onClose}: PlanOverlayViewProps
       // Full working plate base layer
       ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
       ctx.drawImage(board, 0, 0);
-      // Warped micrograph peeled on the right side of the divider
+      // Clip in CSS screen space before applying the warped micrograph transform.
       ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.beginPath();
       ctx.rect(splitX, 0, w - splitX, h);
       ctx.clip();

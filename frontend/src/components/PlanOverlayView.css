@@ -23,9 +23,13 @@
 
 .plan-overlay-segmented {
   background: rgba(255, 255, 255, 0.08);
-  color: #c6dbd2;
 }
 
+.plan-overlay-segmented .ant-segmented-item {
+  color: rgba(226, 237, 232, 0.78);
+}
+
+.plan-overlay-segmented .ant-segmented-thumb,
 .plan-overlay-segmented .ant-segmented-item-selected {
   background: #2d6a5b;
   color: #ffffff;
