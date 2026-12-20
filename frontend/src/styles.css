@@ -149,7 +149,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .processing-dock--failed { border-bottom-color: #eadfd9; }
 .processing-dock-inner { width: 100%; max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .processing-dock .cube-loader { gap: 12px; }
-.processing-dock .cube-loader__scene { width: 44px; height: 44px; flex: 0 0 44px; }
+.processing-dock .cube-loader__scene { --cube-size: 18px; width: 44px; height: 44px; flex: 0 0 44px; }
 .processing-dock .cube-loader__label { font-size: 19px; font-weight: 560; }
 .processing-dock .cube-loader__timer { font-size: 12px; padding: 2px 7px; }
 
@@ -170,8 +170,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .processing-indeterminate { width: 100%; display: flex; flex-direction: column; gap: 4px; }
 .processing-indeterminate > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .processing-indeterminate-bar { position: relative; height: 5px; overflow: hidden; border-radius: 999px; background: #dce9e3; }
-.processing-indeterminate-bar span { position: absolute; top: 0; bottom: 0; width: 36%; border-radius: 999px; background: var(--green); animation: processing-sweep 1.4s ease-in-out infinite; }
-@keyframes processing-sweep { from { left: -36%; } to { left: 100%; } }
+.processing-indeterminate-bar span { position: absolute; top: 0; bottom: 0; left: 0; width: 36%; border-radius: 999px; background: var(--green); animation: processing-sweep 1.4s ease-in-out infinite; }
+@keyframes processing-sweep { from { transform: translateX(-100%); } to { transform: translateX(280%); } }
 .processing-indeterminate span { color: #7f8f89; font-size: 10.5px; }
 
 .processing-pipeline-rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding-top: 12px; border-top: 1px solid #eef3f0; }

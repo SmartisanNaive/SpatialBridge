@@ -14,6 +14,7 @@
   height: 68px;
   flex: 0 0 64px;
   perspective: 300px;
+  isolation: isolate;
 }
 
 .cube-loader__cube {
@@ -77,12 +78,12 @@
 
 .cube-loader__shadow {
   position: absolute;
-  bottom: 2px;
-  width: var(--cube-size);
-  height: 8px;
+  bottom: 0;
+  width: calc(var(--cube-size) * 1.4);
+  height: 12px;
   border-radius: 100%;
-  background: rgba(0, 0, 0, 0.4);
-  filter: blur(5px);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.14) 45%, rgba(0, 0, 0, 0) 75%);
+  pointer-events: none;
   animation: cube-loader-shadow 3s ease-in-out infinite;
 }
 
