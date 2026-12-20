@@ -473,7 +473,7 @@ export const en: Translations = {
     autoSize: 'Auto',
     rasterFootprint: (x, y) => `Raster spacing sets the ideal area to ${x} × ${y} µm.`,
     tagline: 'Acquisition scripts',
-    heroTitle: 'Bruker MALDI script generator',
+    heroTitle: 'MALDI script generator',
     heroDesc: 'Choose microscopy targets, verify plate positions and generate a flexImaging sequence (.mis). An optional Python script supports batch generation.',
     importCardTitle: 'New Project',
     importCardDesc: 'Pre-MALDI micrograph and working plate are required. The flexImaging calibration template is optional and can be attached later.',

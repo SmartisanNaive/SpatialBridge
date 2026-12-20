@@ -473,7 +473,7 @@ export const zh: Translations = {
     autoSize: '自动',
     rasterFootprint: (x, y) => `按步长设定的理想区域为 ${x} × ${y} µm。`,
     tagline: '采集脚本',
-    heroTitle: 'Bruker MALDI 采集脚本生成器',
+    heroTitle: 'MALDI 采集脚本生成器',
     heroDesc: '选定显微图目标，核对工作板位置，生成 flexImaging 采集序列（.mis）。可选下载 Python 脚本用于批量生成。',
     importCardTitle: '新建项目',
     importCardDesc: '采集前显微图和工作板图为必填项；flexImaging 标定模板可选，稍后也可在编辑器中补入。',
