@@ -22,6 +22,7 @@ import {
 import type {PlanInfo, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
 import GradientASCII from './GradientASCII';
+import {InfoHint} from './InfoHint';
 import LetterGlitch from './LetterGlitch';
 import './ProjectHome.css';
 import './planning.css';
@@ -327,8 +328,8 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
           <Card className="home-import-card plan-import-card" variant="borderless">
             <div className="home-card-heading">
               <Typography.Title level={3}><TranslatedText text={t.planning.importCardTitle} /></Typography.Title>
+              <InfoHint content={t.planning.importCardDesc} label={t.planning.importCardDesc} placement="right" />
             </div>
-            <Typography.Text type="secondary"><TranslatedText text={t.planning.importCardDesc} /></Typography.Text>
 
             <div className="plan-dropzones">
               {roles.map((role) => {
