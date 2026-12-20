@@ -39,6 +39,7 @@ import {
 import {editPlan, newTargets} from '../targetEditing';
 import {SequenceOutput} from './SequenceOutput';
 import {TemplateUpload} from './TemplateUpload';
+import {GeneratingLoader} from './GeneratingLoader';
 import {sha256Hex} from '../hash';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
@@ -133,6 +134,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [originals, setOriginals] = useState(false);
   const [localMarkersOnly, setLocalMarkersOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [aligning, setAligning] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<{input: TargetPlan; data?: PlanProjection; error?: string}>();
 
@@ -403,16 +405,21 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
   const runAutoAlign = (centers?: PlanPair) => {
     const perform = () => {
+      setAligning(true);
       void runTask(async () => {
-        if (!centers && localMarkersOnly && !plateBoundsRef.current) throw new Error('markers');
-        const matched = await apiFetch<PlanPair[]>(`${base}/markers`, {
-          method: 'POST',
-          headers: JSON_HEADERS,
-          body: JSON.stringify(centers ? {centers} : localMarkersOnly ? plateBoundsRef.current : null),
-        });
-        change({pairs: matched});
-        switchMode('browse');
-        msgApi.success(t.planning.autoAlignedNotice(matched.length));
+        try {
+          if (!centers && localMarkersOnly && !plateBoundsRef.current) throw new Error('markers');
+          const matched = await apiFetch<PlanPair[]>(`${base}/markers`, {
+            method: 'POST',
+            headers: JSON_HEADERS,
+            body: JSON.stringify(centers ? {centers} : localMarkersOnly ? plateBoundsRef.current : null),
+          });
+          change({pairs: matched});
+          switchMode('browse');
+          msgApi.success(t.planning.autoAlignedNotice(matched.length));
+        } finally {
+          setAligning(false);
+        }
       });
     };
 
@@ -847,6 +854,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     <Button
                       icon={<Sparkles size={14} />}
                       type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
+                      loading={aligning}
                       disabled={busy}
                       onClick={() => runAutoAlign()}
                     >
@@ -862,6 +870,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       <TranslatedText text={t.planning.modePair} />
                     </Button>
                   </div>
+                  {aligning && <GeneratingLoader label={t.planning.autoAligning} />}
                   <Button disabled={busy} type={mode === 'markers' ? 'primary' : 'default'}
                     onClick={() => switchMode(mode === 'markers' ? 'browse' : 'markers')}>
                     <TranslatedText text={mode === 'markers' ? t.common.cancel : t.planning.pickMarkers} />

@@ -538,6 +538,7 @@ export const en: Translations = {
     showOriginalAreas: (shown, total) => `Show original template areas (${shown}/${total})`,
     useCurrentPlateView: 'Use markers in current plate view only',
     autoAlign: 'Auto-Align',
+    autoAligning: 'Aligning',
     autoAlignedNotice: (count) => `Matched ${count} corner pairs`,
     cancelPair: 'Cancel pair',
     rePairBanner: (index) => `Re-pairing A${index + 1}: click the micrograph, then the plate`,

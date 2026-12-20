@@ -492,6 +492,7 @@ export interface Translations {
     showOriginalAreas: (shown: number, total: number) => string;
     useCurrentPlateView: string;
     autoAlign: string;
+    autoAligning: string;
     autoAlignedNotice: (count: number) => string;
     cancelPair: string;
     rePairBanner: (index: number) => string;
