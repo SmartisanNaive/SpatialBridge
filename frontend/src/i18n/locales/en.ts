@@ -510,6 +510,7 @@ export const en: Translations = {
     promptMoveTarget: 'Click on the pre-MALDI micrograph to move the selected target (Esc to cancel).',
     layoutSideBySide: 'Side by side',
     layoutStacked: 'Stacked',
+    resizePanes: 'Drag to resize panels, double-click to reset',
     layoutSinglePre: 'Micrograph only',
     layoutSingleBoard: 'Plate only',
     fitView: 'Fit view',

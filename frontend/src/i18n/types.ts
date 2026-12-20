@@ -464,6 +464,7 @@ export interface Translations {
     promptMoveTarget: string;
     layoutSideBySide: string;
     layoutStacked: string;
+    resizePanes: string;
     layoutSinglePre: string;
     layoutSingleBoard: string;
     fitView: string;

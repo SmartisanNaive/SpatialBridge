@@ -1,4 +1,15 @@
-import {useCallback, useEffect, useMemo, useReducer, useRef, useState} from 'react';
+import {
+  Fragment,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Button,
@@ -75,6 +86,14 @@ type ViewportLayout = 'split' | 'stacked' | 'pre' | 'board';
 
 const JSON_HEADERS = {'Content-Type': 'application/json'};
 const TARGET_PAGE_SIZE = 50;
+const SPLIT_RATIO_MIN = 0.2;
+const SPLIT_RATIO_MAX = 0.8;
+const SPLIT_HANDLE_WIDTH = 10;
+const SPLIT_VIEWPORT_PADDING = 16;
+
+function clampSplitRatio(value: number): number {
+  return Math.min(SPLIT_RATIO_MAX, Math.max(SPLIT_RATIO_MIN, value));
+}
 
 function initialPlan(info: PlanInfo): TargetPlan {
   const raster = info.raster?.split(',').map(Number);
@@ -119,6 +138,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     const boardWide = info.board[0] / Math.max(1, info.board[1]) >= 2.0;
     return preWide && boardWide ? 'stacked' : 'split';
   });
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [resizingSplit, setResizingSplit] = useState(false);
+  const viewportsRef = useRef<HTMLDivElement>(null);
   const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
   const layout: ViewportLayout = dual ? splitLayout : activeTab === 'targets' ? 'pre' : 'board';
 
@@ -437,6 +459,55 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     }
   };
 
+  const updateSplitFromClientX = useCallback((clientX: number) => {
+    const el = viewportsRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const usable = Math.max(1, rect.width - SPLIT_VIEWPORT_PADDING - SPLIT_HANDLE_WIDTH);
+    const offset = clientX - rect.left - SPLIT_VIEWPORT_PADDING / 2 - SPLIT_HANDLE_WIDTH / 2;
+    setSplitRatio(clampSplitRatio(offset / usable));
+  }, []);
+
+  const handleSplitPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setResizingSplit(true);
+    updateSplitFromClientX(e.clientX);
+  }, [updateSplitFromClientX]);
+
+  const handleSplitPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    updateSplitFromClientX(e.clientX);
+  }, [updateSplitFromClientX]);
+
+  const handleSplitPointerEnd = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setResizingSplit(false);
+  }, []);
+
+  const handleSplitKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 0.1 : 0.05;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setSplitRatio((prev) => clampSplitRatio(prev - step));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setSplitRatio((prev) => clampSplitRatio(prev + step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setSplitRatio(SPLIT_RATIO_MIN);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setSplitRatio(SPLIT_RATIO_MAX);
+    } else if (e.key === 'Enter' || e.key === '0') {
+      e.preventDefault();
+      setSplitRatio(0.5);
+    }
+  }, []);
+
   const handleExit = () => {
     if (busy) return;
     if (!dirty) {
@@ -676,12 +747,43 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 </Tooltip>
               ))}
             </div>
-          <div className={`plan-viewports layout-${layout}`}>
-            {rolesToRender.map((role) => {
+          <div
+            ref={viewportsRef}
+            className={`plan-viewports layout-${layout}${resizingSplit ? ' is-resizing' : ''}`}
+            style={
+              layout === 'split'
+                ? ({
+                    '--plan-split-fr': `${splitRatio}fr`,
+                    '--plan-split-rest-fr': `${1 - splitRatio}fr`,
+                  } as CSSProperties)
+                : undefined
+            }
+          >
+            {rolesToRender.map((role, roleIdx) => {
               const isBoard = role === 'board';
               const viewerRef = isBoard ? boardViewerRef : preViewerRef;
               return (
-                <section key={role} className="plan-viewport-card">
+                <Fragment key={role}>
+                {layout === 'split' && roleIdx === 1 && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={t.planning.resizePanes}
+                    aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
+                    aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
+                    aria-valuenow={Math.round(splitRatio * 100)}
+                    tabIndex={0}
+                    title={t.planning.resizePanes}
+                    className={`plan-split-handle${resizingSplit ? ' is-dragging' : ''}`}
+                    onPointerDown={handleSplitPointerDown}
+                    onPointerMove={handleSplitPointerMove}
+                    onPointerUp={handleSplitPointerEnd}
+                    onPointerCancel={handleSplitPointerEnd}
+                    onDoubleClick={() => setSplitRatio(0.5)}
+                    onKeyDown={handleSplitKeyDown}
+                  />
+                )}
+                <section className="plan-viewport-card">
                   <header className="plan-viewport-head">
                     <div className="plan-viewport-title">
                       <strong>
@@ -762,6 +864,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     />
                   </div>
                 </section>
+                </Fragment>
               );
             })}
           </div>
