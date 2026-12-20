@@ -38,7 +38,6 @@
   transition: border-color .18s, box-shadow .18s;
 }
 
-.workspace-choice--analysis { --tone: #335878; }
 .workspace-choice:hover, .workspace-choice:focus-visible {
   color: var(--ink);
   border-color: var(--tone);
