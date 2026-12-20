@@ -59,6 +59,7 @@ export const zh: Translations = {
     uploadDesc: '采集前/后显微图（PNG / OME-TIFF）为必填项，SBD 质谱数据可选。',
     uploadInfoLabel: '数据格式与处理说明',
     uploadDetails: [
+      '采集前/后显微图（PNG / OME-TIFF）为必填项，SBD 质谱数据可选。',
       'OME-TIFF 上传时自动提取指定通道（或默认明场通道），由服务端应用内嵌 LUT 并转为单通道 PNG 用于配准。',
       '选择 SBD 文件后，仅在本地提取配准所需的坐标与归一化信息上传，不会上传完整原始光谱。',
       '原始图像与 SBD 文件始终保持只读。',

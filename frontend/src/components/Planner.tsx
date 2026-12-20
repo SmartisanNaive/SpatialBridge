@@ -1,5 +1,5 @@
 import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Button, Card, Empty, Input, Progress, Spin, Tag, Typography} from 'antd';
+import {Alert, Button, Card, Empty, Input, Progress, Spin, Typography} from 'antd';
 import {
   CloseOutlined,
   FileTextOutlined,
@@ -21,6 +21,7 @@ import {
 } from '../planning';
 import type {PlanInfo, TargetPlan} from '../types';
 import {AppHeader} from './AppHeader';
+import CardSwap from './CardSwap';
 import GradientASCII from './GradientASCII';
 import {InfoHint} from './InfoHint';
 import LetterGlitch from './LetterGlitch';
@@ -79,6 +80,8 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
+  const [failedThumbnails, setFailedThumbnails] = useState<Set<string>>(() => new Set());
   const roles: PlanInputRole[] = ['mis', 'board', 'pre'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
   const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
@@ -501,40 +504,61 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
               <div className="plan-history-empty-filter">
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<TranslatedText text={t.planning.historySearchPlaceholder} />} />
               </div>
-            ) : (
-              <div className="plan-history-list">
-                {filteredHistory.map((item) => (
-                  <div key={item.id} className="plan-history-item">
-                    <div className="plan-history-item-main">
-                      <img className="plan-thumb" loading="lazy" alt=""
-                        src={apiUrl(`/plans/${item.id}/thumbnail`)} />
-                      <div className="plan-history-copy">
-                        <strong title={item.name}>{item.name}</strong>
-                        <div className="plan-history-meta">
-                          <Tag><TranslatedText text={t.planning.enabledCount} /> {item.count}</Tag>
+            ) : (() => {
+              const activeHistory = filteredHistory.find((item) => item.id === selectedHistoryId) ?? filteredHistory[0];
+              return (
+                <CardSwap
+                  activeId={activeHistory.id}
+                  onChange={setSelectedHistoryId}
+                  items={filteredHistory.map((item) => ({
+                    id: item.id,
+                    label: item.name,
+                    content: (
+                      <article className="history-project-card" aria-label={item.name}>
+                        {failedThumbnails.has(item.id) ? (
+                          <div className="history-project-image history-project-image-placeholder">
+                            <span><PictureOutlined /> <TranslatedText text={t.history.noPreview} /></span>
+                          </div>
+                        ) : (
+                          <img
+                            className="history-project-image"
+                            src={apiUrl(`/plans/${encodeURIComponent(item.id)}/thumbnail`)}
+                            alt={item.name}
+                            draggable={false}
+                            onError={() => setFailedThumbnails((prev) => new Set(prev).add(item.id))}
+                          />
+                        )}
+                        <div className="history-project-card-title">
+                          <strong title={item.name}>{item.name}</strong>
+                          {!item.template && (
+                            <span className="history-project-status">
+                              <TranslatedText text={t.planning.pendingTemplate} />
+                            </span>
+                          )}
+                        </div>
+                        <div className="lens-project-specs">
+                          <span><TranslatedText text={t.planning.enabledCount} /> {item.count}</span>
                           <span><TranslatedText text={t.planning.landmarks} /> {item.pairs}</span>
+                          {item.raster && <span>{item.raster.join(' × ')} µm</span>}
+                          <span>{new Date(item.modified * 1000).toLocaleString(language)}</span>
+                          {item.template && <span title={item.template}>{item.template}</span>}
                         </div>
-                        <small title={item.template ?? undefined}>
-                          {new Date(item.modified * 1000).toLocaleString(language)}
-                          {item.raster && ` · ${item.raster.join(' × ')} µm`}
-                        </small>
-                        <div className="plan-history-meta">
-                          <span>{item.template ?? <TranslatedText text={t.planning.pendingTemplate} />}</span>
+                        <div className="history-project-card-actions">
+                          <Button
+                            type="primary"
+                            size="small"
+                            disabled={uploadState !== null}
+                            onClick={() => openPlan(item.id)}
+                          >
+                            <TranslatedText text={t.planning.openPlan} />
+                          </Button>
                         </div>
-                      </div>
-                    </div>
-                    <Button
-                      type="primary"
-                      size="small"
-                      disabled={uploadState !== null}
-                      onClick={() => openPlan(item.id)}
-                    >
-                      <TranslatedText text={t.planning.openPlan} />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
+                      </article>
+                    ),
+                  }))}
+                />
+              );
+            })()}
           </section>
         </div>
       </main>

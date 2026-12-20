@@ -59,6 +59,7 @@ export const en: Translations = {
     uploadDesc: 'Pre- and post-acquisition microscopy images (PNG / OME-TIFF) are required; SBD data is optional.',
     uploadInfoLabel: 'Format and processing notes',
     uploadDetails: [
+      'Pre- and post-acquisition microscopy images (PNG / OME-TIFF) are required; SBD data is optional.',
       'OME-TIFF files extract the selected (or brightfield) channel and convert to LUT-rendered PNG on the server.',
       'For SBD files, only lightweight coordinates and normalization metadata are extracted locally for upload.',
       'Original microscopy images and SBD files always remain read-only.',
