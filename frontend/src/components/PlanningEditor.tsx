@@ -38,6 +38,10 @@ import {
   Maximize2,
   MousePointer,
   Move,
+  PanelBottomClose,
+  PanelBottomOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   RotateCcw,
   Rows2,
@@ -624,7 +628,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
         ? t.planning.promptMoveTarget
         : mode === 'targets'
           ? t.planning.promptPickTargets
-          : activeTab === 'export' ? t.planning.reviewHint : t.planning.originHint;
+          : activeTab === 'export' ? t.planning.reviewHint : '';
 
   const totalTargetPages = Math.max(1, Math.ceil(targets.length / TARGET_PAGE_SIZE));
   const safePage = Math.min(targetPage, totalTargetPages - 1);
@@ -741,19 +745,21 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
       <div className="plan-workspace">
         <section className="plan-stage">
-          <div className="plan-guidance-bar">
-            <div className="plan-guidance-pill">
-              <span><TranslatedText text={promptText} /></span>
+          {(promptText || pending || editPairIndex !== undefined || mode === 'move') && (
+            <div className="plan-guidance-bar">
+              <div className="plan-guidance-pill">
+                {promptText && <span><TranslatedText text={promptText} /></span>}
+              </div>
+              {(pending || editPairIndex !== undefined || mode === 'move') && (
+                <Button
+                  size="small"
+                  onClick={() => switchMode(mode === 'move' ? 'browse' : 'anchors')}
+                >
+                  <TranslatedText text={mode === 'move' ? t.common.cancel : t.planning.cancelPair} />
+                </Button>
+              )}
             </div>
-            {(pending || editPairIndex !== undefined || mode === 'move') && (
-              <Button
-                size="small"
-                onClick={() => switchMode(mode === 'move' ? 'browse' : 'anchors')}
-              >
-                <TranslatedText text={mode === 'move' ? t.common.cancel : t.planning.cancelPair} />
-              </Button>
-            )}
-          </div>
+          )}
 
           <div className="plan-canvas-row">
             <div role="toolbar" className="plan-tools" aria-label={t.planning.tabTargets}>
@@ -776,7 +782,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   'sep' as const,
                   {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
                   {label: t.planning.redoEdit, icon: <Redo2 />, disabled: !history.future.length, run: () => undoRedo('redo')},
-                  {label: expanded ? t.planning.hideBoard : t.planning.showBoard, icon: <Columns2 />, active: expanded, run: () => setExpanded(!expanded)},
+                  {
+                    label: expanded ? t.planning.hideBoard : t.planning.showBoard,
+                    icon: splitLayout === 'stacked'
+                      ? (expanded ? <PanelBottomClose /> : <PanelBottomOpen />)
+                      : (expanded ? <PanelRightClose /> : <PanelRightOpen />),
+                    active: expanded,
+                    run: () => setExpanded(!expanded),
+                  },
                   ...(expanded ? [{
                     label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
                     icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
