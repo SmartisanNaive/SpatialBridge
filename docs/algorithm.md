@@ -2,6 +2,18 @@
 
 [← 返回 README](../README.md)
 
+## 无定位标记的局部笔迹搜索（实验）
+
+两张带物理标定、像素为正方形的 PNG 即可单独运行，不需要 MIS、SBD 或完整显微图。输出目录须为新目录。
+
+```bash
+uv run spatialbridge fit-crop --crop crop.png --board scan.png --output-dir workspace-data/trial-01
+```
+
+`markerless.py` 按显微图与板图的 μm/px 比例固定尺度。确认两张图的标定来自设备，普通打印 DPI 可能无效。算法对灰度图做局部对比度归一化，按 6° 步长搜索整圈和镜像，保留多个峰，在邻域内细化至 0.25° 步长。适用于两图都有深色笔迹、裁剪区域完整落入板图的情况。工作分辨率下模板短边至少需要 32 px。
+
+`fit.json` 最多保留五个候选。`crop_to_board_px` 为 2 × 3 矩阵，左乘原始裁剪图的列向量 `[x, y, 1]` 得到原始板图像素坐标。原点为左上角像素中心，X 向右、Y 向下。`flip_y` 表示旋转前反转 Y 轴，`angle_deg` 为 OpenCV 逆时针角度。`score` 是归一化互相关，`score_gap` 是前两名之差。重复笔迹和长直线可能产生高分误配，所有结果均标为 `review_required`。对照 `scan.png`、`enhanced.png`、`ink.png` 和 `overlay.png` 检查首选结果。该命令不写入采集计划。
+
 ## 坐标链
 
 SpatialBridge 读取 SBD 的逐点坐标和 normalization 值，建立 `SBD world → 板图像素 → 热图像素 → 显微 PNG 像素` 变换。板图不需要上传：SBD 内嵌了 SCiLS 配准用的板图及其坐标矩阵，坐标链直接使用它；目录导入时若存在 `MALDI-板图`，仍优先使用原始板图。
