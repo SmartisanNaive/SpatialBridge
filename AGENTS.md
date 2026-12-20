@@ -38,4 +38,10 @@ uv run spatialbridge serve --data-dir ./workspace-data --frontend-dir frontend/d
 - 显微图与原始 SBD 只读；分析产物、缓存和数据库写入指定的数据目录。不要提交 `.venv/`、`frontend/node_modules/`、运行数据、个人参考数据或凭据。
 - 大图处理遵循开发规范中的灰度、降采样和单任务队列要求，避免全分辨率图像引起内存膨胀。
 - 界面文案保持中英文一致；修改共享数据结构时同步后端、前端类型和相关测试。
-- 每个完成的独立改动及时提交，提交信息使用 Conventional Commits；推送、发布和历史重写按用户明确授权执行。
+
+## Git 开发流程
+
+1. **开始任务**：先用 `git status -sb` 检查分支和工作区。新任务从已同步的 `main` 创建短期分支（如 `feat/...`、`fix/...`、`docs/...`）；继续同一任务时复用原分支。不要直接在 `main` 开发，也不要覆盖或夹带用户的改动。
+2. **验证与提交**：按上方「开发与验证」执行检查。每个独立改动完成后，在开始下一项任务前用 Conventional Commits 提交，仅暂存本次相关文件。
+3. **合并与推送**：用户要求合并时，先执行 `git fetch origin main`，核对待合并提交与文件。工作区干净且验证通过后，切换到 `main`，依次用 `git merge --ff-only origin/main` 和 `git merge --ff-only <任务分支>` 快进合并。遇到分叉、冲突或无关提交时暂停并说明。仅在用户明确授权推送时执行 `git push origin main`；发布和历史重写需另行明确授权。
+4. **清理分支**：推送后用 `git ls-remote origin refs/heads/main` 核对远端与本地 `main` 的提交哈希。两者一致且 `git merge-base --is-ancestor <任务分支> main` 成功时，自动用 `git branch -d <任务分支>` 删除本次已合并的本地任务分支，留在 `main` 并报告结果。尚未推送、核验失败或安全删除失败时保留分支，不强删。不顺带清理其他分支；删除远程分支需用户明确授权。
