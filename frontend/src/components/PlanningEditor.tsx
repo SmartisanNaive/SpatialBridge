@@ -1051,17 +1051,19 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 )}
 
                 <div className="plan-section-card">
-                  <Button
-                    block
-                    icon={<Sparkles size={14} />}
-                    type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
-                    loading={aligning}
-                    disabled={busy}
-                    onClick={() => runAutoAlign()}
-                  >
-                    <TranslatedText text={t.planning.autoAlign} />
-                  </Button>
-                  {aligning && <GeneratingLoader label={t.planning.autoAligning} />}
+                  {aligning ? (
+                    <GeneratingLoader label={t.planning.autoAligning} />
+                  ) : (
+                    <Button
+                      block
+                      icon={<Sparkles size={14} />}
+                      type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
+                      disabled={busy}
+                      onClick={() => runAutoAlign()}
+                    >
+                      <TranslatedText text={t.planning.autoAlign} />
+                    </Button>
+                  )}
                   {info.areaCount > 0 && (
                     <Checkbox
                       checked={originals || draft.append}
