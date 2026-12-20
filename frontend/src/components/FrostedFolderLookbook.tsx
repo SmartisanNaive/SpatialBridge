@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {ArrowRight} from 'lucide-react';
+import {TranslatedText} from '../i18n';
 import {
   FOLDER_HINT_H,
   FOLDER_PAPER,
@@ -342,13 +343,13 @@ export function FrostedFolderLookbook({
                 </div>
                 <div className="ffl-cap">
                   <div className="ffl-cap-top">
-                    <span className="ffl-name">{sh.title}</span>
-                    {sh.code ? <span className="ffl-code">{sh.code}</span> : null}
+                    <span className="ffl-name"><TranslatedText text={sh.title} /></span>
+                    {sh.code ? <span className="ffl-code"><TranslatedText text={sh.code} /></span> : null}
                   </div>
-                  {sh.detail ? <p className="ffl-det">{sh.detail}</p> : null}
+                  {sh.detail ? <p className="ffl-det"><TranslatedText text={sh.detail} /></p> : null}
                   {sh.action ? (
                     <div className="ffl-action">
-                      <span>{sh.action}</span>
+                      <span><TranslatedText text={sh.action} /></span>
                       <ArrowRight size={15} strokeWidth={1.9} aria-hidden="true" />
                     </div>
                   ) : null}
@@ -412,12 +413,12 @@ export function FrostedFolderLookbook({
             <div className="ffl-sheen" aria-hidden="true" />
             <div ref={faceRef} className="ffl-face">
               <div className="ffl-head">
-                <h1 className="ffl-title">{title}</h1>
-                {subtitle ? <p>{subtitle}</p> : null}
-                {line ? <p>{line}</p> : null}
+                <h1 className="ffl-title"><TranslatedText text={title} /></h1>
+                {subtitle ? <p><TranslatedText text={subtitle} /></p> : null}
+                {line ? <p><TranslatedText text={line} /></p> : null}
               </div>
               <div className="ffl-foot">
-                {footer ? <p>{footer}</p> : <span />}
+                {footer ? <p><TranslatedText text={footer} /></p> : <span />}
                 {wordmark ? (
                   <svg className="ffl-mark" viewBox="0 0 300 84" role="img" aria-label={wordmark}>
                     <defs>
@@ -550,7 +551,7 @@ export function FrostedFolderLookbook({
           onClick={() => toggle()}
         >
           <i aria-hidden="true" />
-          {open ? closeLabel : openLabel}
+          <TranslatedText text={open ? closeLabel : openLabel} />
         </button>
       ) : null}
     </div>
