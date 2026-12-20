@@ -409,6 +409,62 @@
   box-shadow: 0 0 10px var(--ffl-tint);
 }
 
+.ffl-light {
+  color: #16332c;
+}
+
+.ffl-light .ffl-glow {
+  background:
+    radial-gradient(52% 48% at 50% 48%, color-mix(in srgb, var(--ffl-tint) 12%, transparent), transparent 72%),
+    radial-gradient(96% 80% at 50% 50%, rgba(255, 253, 248, 0.48), transparent 68%);
+}
+
+.ffl-light .ffl-back {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ffl-tint) 50%, transparent),
+    0 34px 64px -22px rgba(24, 38, 34, 0.34),
+    0 12px 24px -10px rgba(24, 38, 34, 0.16);
+}
+
+.ffl-light .ffl-paper {
+  background: linear-gradient(180deg, #ffffff, #f2f5f4);
+  box-shadow: 0 0 0 1px rgba(22, 46, 40, 0.1), 0 8px 18px -8px rgba(24, 38, 34, 0.22);
+}
+
+.ffl-light .ffl-in {
+  box-shadow: 0 0 0 1px rgba(22, 46, 40, 0.11), 0 14px 30px -12px rgba(24, 38, 34, 0.24);
+}
+
+.ffl-light.ffl-open .ffl-sheet:hover .ffl-in,
+.ffl-light.ffl-open .ffl-sheet .ffl-in:focus-visible {
+  box-shadow: 0 0 0 1px rgba(22, 46, 40, 0.12), 0 28px 48px -16px rgba(22, 38, 34, 0.3);
+}
+
+.ffl-light .ffl-spine {
+  box-shadow: inset 1px 0 0 rgba(250, 255, 254, 0.85), -8px 0 20px -10px rgba(24, 52, 45, 0.28);
+}
+
+.ffl-light .ffl-bclip {
+  filter: drop-shadow(0 8px 10px rgba(20, 32, 28, 0.28));
+}
+
+.ffl-light .ffl-hint {
+  color: rgba(24, 52, 45, 0.72);
+}
+
+.ffl-light .ffl-hint:hover {
+  color: #102a23;
+}
+
+.ffl-light .ffl-hint:focus-visible {
+  outline-color: #2d6a5b;
+}
+
+.ffl-light .ffl-hint i {
+  background: #2d6a5b;
+  box-shadow: 0 0 8px rgba(45, 106, 91, 0.42);
+}
+
 @media (max-width: 540px) {
   .ffl-det {
     display: none;

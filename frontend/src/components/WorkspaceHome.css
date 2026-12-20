@@ -5,7 +5,8 @@
   height: 100dvh;
   min-height: 540px;
   overflow: hidden;
-  background: #080d0b;
+  background:
+    radial-gradient(80% 70% at 50% 44%, #f8f6f0 0%, #f2efe7 58%, #e9e5db 100%);
 }
 
 .workspace-home .app-header--home {
@@ -16,47 +17,26 @@
   border-bottom-color: transparent;
 }
 
-.workspace-home .app-header--home .app-brand {
-  color: #e6f6f2;
-}
-
-.workspace-home .app-header--home .app-brand__mark {
-  background: rgba(82, 184, 163, 0.14);
-  border-color: rgba(145, 224, 206, 0.28);
-}
-
-.workspace-home .app-header--home .app-brand__name {
-  color: #edf9f6;
-}
-
 .workspace-home .app-header--home .language-toggle {
-  --toggle-ink: #e2f5f0;
-  --toggle-bg: rgba(16, 36, 31, 0.62);
-  --toggle-border: rgba(124, 206, 187, 0.28);
-  --toggle-icon: #74d4be;
+  --toggle-bg: rgba(255, 254, 250, 0.72);
+  --toggle-border: rgba(45, 106, 91, 0.18);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .workspace-home .app-header--home .language-toggle[data-on="true"] {
-  --toggle-ink: #edf9f6;
-  --toggle-bg: rgba(20, 46, 40, 0.72);
-  --toggle-border: rgba(132, 214, 195, 0.34);
+  --toggle-bg: rgba(255, 254, 250, 0.82);
+  --toggle-border: rgba(45, 106, 91, 0.22);
 }
 
 .workspace-home .app-header--home .language-toggle:hover {
-  background: rgba(26, 62, 53, 0.8);
-  border-color: rgba(132, 222, 201, 0.52);
-  color: #f4fdfb;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-}
-
-.workspace-home .app-header--home .language-toggle:focus-visible {
-  outline-color: #74d4be;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(45, 106, 91, 0.34);
 }
 
 .workspace-home__stage {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
 }

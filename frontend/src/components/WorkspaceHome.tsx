@@ -2,6 +2,7 @@ import {useMemo} from 'react';
 import {useI18n} from '../i18n';
 import {AppHeader} from './AppHeader';
 import {type FolderSheet, FrostedFolderLookbook} from './FrostedFolderLookbook';
+import LetterGlitch from './LetterGlitch';
 import './WorkspaceHome.css';
 
 export function WorkspaceHome() {
@@ -9,7 +10,7 @@ export function WorkspaceHome() {
 
   const sheets = useMemo<FolderSheet[]>(() => [
     {
-      image: '/images/workspace-before.webp',
+      image: '/images/workspace-before.webp?v=2',
       alt: w.beforeAlt,
       code: w.before,
       title: w.plan,
@@ -18,7 +19,7 @@ export function WorkspaceHome() {
       href: '#/planning',
     },
     {
-      image: '/images/workspace-after.webp',
+      image: '/images/workspace-after.webp?v=2',
       alt: w.afterAlt,
       code: w.after,
       title: w.analyze,
@@ -30,6 +31,7 @@ export function WorkspaceHome() {
 
   return (
     <div className="workspace-home">
+      <LetterGlitch />
       <AppHeader className="app-header--home" />
       <main className="workspace-home__stage">
         <FrostedFolderLookbook
@@ -41,9 +43,10 @@ export function WorkspaceHome() {
           sheets={sheets}
           openLabel={w.openFolder}
           closeLabel={w.closeFolder}
-          tint="#52b8a3"
-          paper="#f3f7f6"
-          background="#080d0b"
+          tint="#4fb6a1"
+          paper="#fbfcfb"
+          background="transparent"
+          surface="light"
           height="100dvh"
         />
       </main>

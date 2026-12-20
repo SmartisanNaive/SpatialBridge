@@ -39,6 +39,7 @@ export interface FrostedFolderLookbookProps {
   tint?: string;
   paper?: string;
   background?: string;
+  surface?: 'dark' | 'light';
   topBarHeight?: number;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -58,6 +59,7 @@ export function FrostedFolderLookbook({
   tint = '#52b8a3',
   paper = '#f3f7f6',
   background = '#080d0b',
+  surface = 'dark',
   topBarHeight = 58,
   defaultOpen = false,
   onOpenChange,
@@ -282,7 +284,7 @@ export function FrostedFolderLookbook({
   return (
     <div
       ref={rootRef}
-      className={`ffl-root${open ? ' ffl-open' : ''}${className ? ` ${className}` : ''}`}
+      className={`ffl-root ffl-${surface}${open ? ' ffl-open' : ''}${className ? ` ${className}` : ''}`}
       style={{...vars, height, minHeight: height}}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
