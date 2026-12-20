@@ -342,10 +342,11 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     });
     osd.addHandler('animation-finish', reportWindow);
     osd.addHandler('zoom', reportWindow);
-    osd.addHandler('resize', () => {
+    osd.addHandler('after-resize' as keyof OpenSeadragon.ViewerEventMap, () => {
       reportWindow();
       redraw();
     });
+    osd.addHandler('update-viewport', redraw);
     osd.addHandler('animation', redraw);
     osd.addHandler('canvas-click', (event) => {
       event.preventDefaultAction = true;
@@ -370,25 +371,11 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     const handleMouseLeave = () => {
       latest.current.onHover?.(null);
     };
-    const syncSize = () => {
-      if (viewer.current !== osd || !osd.viewport || !osd.world.getItemCount()) return;
-      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
-      // @types/openseadragon declares resize() with 0 args, while runtime requires newContainerSize.
-      (osd.viewport.resize as unknown as (size: OpenSeadragon.Point) => void)(
-        new OpenSeadragon.Point(container.clientWidth, container.clientHeight),
-      );
-      osd.viewport.applyConstraints(true);
-      reportWindow();
-      redraw();
-    };
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
-    resizeObserver?.observe(container);
 
     container.addEventListener('mousemove', handleMouseMove);
     container.addEventListener('mouseleave', handleMouseLeave);
 
     return () => {
-      resizeObserver?.disconnect();
       container.removeEventListener('mousemove', handleMouseMove);
       container.removeEventListener('mouseleave', handleMouseLeave);
       osd.destroy();

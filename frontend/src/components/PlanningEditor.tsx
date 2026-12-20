@@ -131,7 +131,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [activeTab, setActiveTab] = useState<SidebarTab>(() =>
     (plan?.pairs.length ?? 0) >= 3 ? 'targets' : 'register',
   );
-  const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' ? (plan?.targets.length ? 'browse' : 'targets') : 'anchors');
+  const [mode, setMode] = useState<ActionMode>(() => activeTab === 'targets' && !plan?.targets.length ? 'targets' : 'browse');
+  const [manualPairOpen, setManualPairOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [splitLayout, setSplitLayout] = useState<'split' | 'stacked'>(() => {
     const preWide = info.pre[0] / Math.max(1, info.pre[1]) >= 2.2;
@@ -140,6 +141,10 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   });
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [resizingSplit, setResizingSplit] = useState(false);
+  const splitRatioRef = useRef(0.5);
+  const splitRafRef = useRef<number | null>(null);
+  const splitPendingClientXRef = useRef<number | null>(null);
+  const splitHandleRef = useRef<HTMLDivElement>(null);
   const viewportsRef = useRef<HTMLDivElement>(null);
   const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
   const layout: ViewportLayout = dual ? splitLayout : activeTab === 'targets' ? 'pre' : 'board';
@@ -204,7 +209,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     setHoveredTarget(-1);
     setFocusPair({});
     setExpanded(false);
-    switchMode(tab === 'register' ? 'anchors' : tab === 'targets' && !records.length ? 'targets' : 'browse');
+    switchMode(tab === 'targets' && !records.length ? 'targets' : 'browse');
   };
 
   const undoRedo = useCallback((action: 'undo' | 'redo') => {
@@ -429,7 +434,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const runAutoAlign = (centers?: PlanPair) => {
     const perform = () => {
       setAligning(true);
-      void runTask(async () => {
+      setBusy(true);
+      setError('');
+      void (async () => {
         try {
           if (!centers && localMarkersOnly && !plateBoundsRef.current) throw new Error('markers');
           const matched = await apiFetch<PlanPair[]>(`${base}/markers`, {
@@ -438,12 +445,17 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
             body: JSON.stringify(centers ? {centers} : localMarkersOnly ? plateBoundsRef.current : null),
           });
           change({pairs: matched});
+          setManualPairOpen(false);
           switchMode('browse');
           msgApi.success(t.planning.autoAlignedNotice(matched.length));
+        } catch (e) {
+          setManualPairOpen(true);
+          setError(planError(e, language));
         } finally {
           setAligning(false);
+          setBusy(false);
         }
-      });
+      })();
     };
 
     if (pairs.length > 0) {
@@ -459,13 +471,42 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     }
   };
 
-  const updateSplitFromClientX = useCallback((clientX: number) => {
+  const applySplitRatioDom = useCallback((next: number) => {
+    splitRatioRef.current = next;
+    const el = viewportsRef.current;
+    if (el) {
+      el.style.setProperty('--plan-split-fr', `${next}fr`);
+      el.style.setProperty('--plan-split-rest-fr', `${1 - next}fr`);
+    }
+    splitHandleRef.current?.setAttribute('aria-valuenow', String(Math.round(next * 100)));
+  }, []);
+
+  const flushSplitFromClientX = useCallback((clientX: number) => {
     const el = viewportsRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const usable = Math.max(1, rect.width - SPLIT_VIEWPORT_PADDING - SPLIT_HANDLE_WIDTH);
     const offset = clientX - rect.left - SPLIT_VIEWPORT_PADDING / 2 - SPLIT_HANDLE_WIDTH / 2;
-    setSplitRatio(clampSplitRatio(offset / usable));
+    applySplitRatioDom(clampSplitRatio(offset / usable));
+  }, [applySplitRatioDom]);
+
+  const scheduleSplitFromClientX = useCallback((clientX: number) => {
+    splitPendingClientXRef.current = clientX;
+    if (splitRafRef.current !== null) return;
+    splitRafRef.current = window.requestAnimationFrame(() => {
+      splitRafRef.current = null;
+      const pendingX = splitPendingClientXRef.current;
+      splitPendingClientXRef.current = null;
+      if (pendingX !== null) flushSplitFromClientX(pendingX);
+    });
+  }, [flushSplitFromClientX]);
+
+  useEffect(() => {
+    splitRatioRef.current = splitRatio;
+  }, [splitRatio]);
+
+  useEffect(() => () => {
+    if (splitRafRef.current !== null) window.cancelAnimationFrame(splitRafRef.current);
   }, []);
 
   const handleSplitPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -473,20 +514,29 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setResizingSplit(true);
-    updateSplitFromClientX(e.clientX);
-  }, [updateSplitFromClientX]);
+    scheduleSplitFromClientX(e.clientX);
+  }, [scheduleSplitFromClientX]);
 
   const handleSplitPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    updateSplitFromClientX(e.clientX);
-  }, [updateSplitFromClientX]);
+    scheduleSplitFromClientX(e.clientX);
+  }, [scheduleSplitFromClientX]);
 
   const handleSplitPointerEnd = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    if (splitRafRef.current !== null) {
+      window.cancelAnimationFrame(splitRafRef.current);
+      splitRafRef.current = null;
+    }
+    if (splitPendingClientXRef.current !== null) {
+      flushSplitFromClientX(splitPendingClientXRef.current);
+      splitPendingClientXRef.current = null;
+    }
+    setSplitRatio(splitRatioRef.current);
     setResizingSplit(false);
-  }, []);
+  }, [flushSplitFromClientX]);
 
   const handleSplitKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 0.1 : 0.05;
@@ -710,8 +760,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               {[
                 {label: t.planning.modeBrowse, icon: <MousePointer />, active: mode === 'browse', run: () => switchMode('browse')},
                 ...(activeTab === 'register' ? [
-                  {label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')},
-                  'sep' as const,
+                  ...((manualPairOpen || (pairs.length >= 3 && !affineStats.valid))
+                    ? [{label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')}, 'sep' as const]
+                    : []),
                   {
                     label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
                     icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
@@ -766,6 +817,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 <Fragment key={role}>
                 {layout === 'split' && roleIdx === 1 && (
                   <div
+                    ref={splitHandleRef}
                     role="separator"
                     aria-orientation="vertical"
                     aria-label={t.planning.resizePanes}
@@ -853,7 +905,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       cursorMode={mode === 'markers' ? 'anchors' : mode}
                       onPick={(p) => handlePick(role, p)}
                       onHover={(p) => handleHover(role, p)}
-                      onZoomChange={(z) => setZoomPercent((prev) => ({...prev, [role]: z}))}
+                      onZoomChange={(z) => setZoomPercent((prev) => (prev[role] === z ? prev : {...prev, [role]: z}))}
                       onWindow={
                         isBoard
                           ? (rect) => {
@@ -959,17 +1011,35 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 )}
 
                 <div className="plan-section-card">
-                  <div className="plan-action-row">
-                    <Button
-                      icon={<Sparkles size={14} />}
-                      type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
-                      loading={aligning}
-                      disabled={busy}
-                      onClick={() => runAutoAlign()}
+                  <Button
+                    block
+                    icon={<Sparkles size={14} />}
+                    type={pairs.length < 3 || !affineStats.valid ? 'primary' : 'default'}
+                    loading={aligning}
+                    disabled={busy}
+                    onClick={() => runAutoAlign()}
+                  >
+                    <TranslatedText text={t.planning.autoAlign} />
+                  </Button>
+                  {aligning && <GeneratingLoader label={t.planning.autoAligning} />}
+                  {info.areaCount > 0 && (
+                    <Checkbox
+                      checked={originals || draft.append}
+                      disabled={busy || draft.append}
+                      onChange={(e) => setOriginals(e.target.checked)}
                     >
-                      <TranslatedText text={t.planning.autoAlign} />
-                    </Button>
+                      <TranslatedText text={t.planning.showOriginalAreas(info.outlines.length, info.areaCount)} />
+                    </Checkbox>
+                  )}
+                </div>
+
+                {(manualPairOpen || (pairs.length >= 3 && !affineStats.valid)) && (
+                  <div className="plan-section-card">
+                    <div className="plan-card-title">
+                      <TranslatedText text={t.planning.manualFallbackTitle} />
+                    </div>
                     <Button
+                      block
                       icon={<Crosshair size={14} />}
                       className={mode === 'anchors' ? 'plan-btn-active' : undefined}
                       aria-pressed={mode === 'anchors'}
@@ -978,13 +1048,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     >
                       <TranslatedText text={t.planning.modePair} />
                     </Button>
-                  </div>
-                  {aligning && <GeneratingLoader label={t.planning.autoAligning} />}
-                  <Button disabled={busy} type={mode === 'markers' ? 'primary' : 'default'}
-                    onClick={() => switchMode(mode === 'markers' ? 'browse' : 'markers')}>
-                    <TranslatedText text={mode === 'markers' ? t.common.cancel : t.planning.pickMarkers} />
-                  </Button>
-                  <div className="plan-check-stack">
+                    <Button
+                      block
+                      disabled={busy}
+                      type={mode === 'markers' ? 'primary' : 'default'}
+                      onClick={() => switchMode(mode === 'markers' ? 'browse' : 'markers')}
+                    >
+                      <TranslatedText text={mode === 'markers' ? t.common.cancel : t.planning.pickMarkers} />
+                    </Button>
                     <Checkbox
                       checked={localMarkersOnly}
                       disabled={busy}
@@ -992,17 +1063,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     >
                       <TranslatedText text={t.planning.useCurrentPlateView} />
                     </Checkbox>
-                    {info.areaCount > 0 && (
-                      <Checkbox
-                        checked={originals || draft.append}
-                        disabled={busy || draft.append}
-                        onChange={(e) => setOriginals(e.target.checked)}
-                      >
-                        <TranslatedText text={t.planning.showOriginalAreas(info.outlines.length, info.areaCount)} />
-                      </Checkbox>
-                    )}
                   </div>
-                </div>
+                )}
 
                 {pairs.length === 0 ? (
                   <div className="plan-empty-box">
@@ -1048,33 +1110,37 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                                 onClick={() => focusPoints(pair[0], pair[1])}
                               />
                             </Tooltip>
-                            <Tooltip title={t.planning.rePair}>
-                              <Button
-                                size="small"
-                                type="text"
-                                icon={<RotateCcw size={13} />}
-                                disabled={busy}
-                                onClick={() => {
-                                  switchMode('anchors');
-                                  setEditPairIndex(i);
-                                  focusPoints(pair[0], pair[1]);
-                                }}
-                              />
-                            </Tooltip>
-                            <Tooltip title={t.planning.deletePair}>
-                              <Button
-                                size="small"
-                                type="text"
-                                danger
-                                icon={<Trash2 size={13} />}
-                                aria-label={`${t.planning.deletePair} ${i + 1}`}
-                                disabled={busy}
-                                onClick={() => {
-                                  switchMode('anchors');
-                                  change({pairs: pairs.filter((_, j) => i !== j)});
-                                }}
-                              />
-                            </Tooltip>
+                            {(manualPairOpen || (pairs.length >= 3 && !affineStats.valid)) && (
+                              <>
+                                <Tooltip title={t.planning.rePair}>
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    icon={<RotateCcw size={13} />}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      switchMode('anchors');
+                                      setEditPairIndex(i);
+                                      focusPoints(pair[0], pair[1]);
+                                    }}
+                                  />
+                                </Tooltip>
+                                <Tooltip title={t.planning.deletePair}>
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    danger
+                                    icon={<Trash2 size={13} />}
+                                    aria-label={`${t.planning.deletePair} ${i + 1}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                      switchMode('anchors');
+                                      change({pairs: pairs.filter((_, j) => i !== j)});
+                                    }}
+                                  />
+                                </Tooltip>
+                              </>
+                            )}
                           </div>
                         </div>
                       );

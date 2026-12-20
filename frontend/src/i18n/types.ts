@@ -495,6 +495,7 @@ export interface Translations {
     autoAlign: string;
     autoAligning: string;
     autoAlignedNotice: (count: number) => string;
+    manualFallbackTitle: string;
     cancelPair: string;
     rePairBanner: (index: number) => string;
     pendingPairBanner: (x: string, y: string) => string;
