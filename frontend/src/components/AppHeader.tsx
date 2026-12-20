@@ -91,7 +91,6 @@ export function AppHeader({
             </Tooltip>
             {status && (
               <span className={`app-header__status app-header__status--${status.tone}`}>
-                <span className="app-header__status-dot" aria-hidden="true" />
                 <TranslatedText text={status.label} />
               </span>
             )}

@@ -543,6 +543,7 @@ export const zh: Translations = {
     cancelPair: '取消配对',
     rePairBanner: (index) => `正在重新配对 A${index + 1}：请先点击显微图，再点击板图`,
     pendingPairBanner: (x, y) => `已选显微图 (${x}, ${y})，请点击板图对应位置`,
+    pairsProgress: (count) => `已配对 ${count} / 3 组`,
     pairsNeedThree: '至少需要 3 组不共线的对应点才能建立映射。',
     pairsDegenerate: '配准点接近共线，请分散选择至少 3 个位置。',
     pairsQualityOk: (count, rms) => `${count} 组配准点 · 仿射残差 RMS ${rms} px`,

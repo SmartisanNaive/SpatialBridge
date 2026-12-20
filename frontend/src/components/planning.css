@@ -276,30 +276,10 @@
   min-width: 0;
 }
 
-.plan-guidance-pill span:last-child {
+.plan-guidance-pill span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.plan-guidance-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: 0 0 7px;
-  background: #7bc4a9;
-}
-
-.plan-guidance-dot.mode-anchors {
-  background: #369de5;
-}
-
-.plan-guidance-dot.mode-targets {
-  background: #22b080;
-}
-
-.plan-guidance-dot.mode-move {
-  background: #ff98b3;
 }
 
 .plan-viewports {
@@ -683,7 +663,7 @@
   margin: 0 0 8px;
   font-size: 11.5px;
   line-height: 1.45;
-  color: #8c6218;
+  color: #6f5228;
 }
 
 .plan-step-action-row {
@@ -813,6 +793,18 @@
   gap: 6px;
 }
 
+.plan-pair-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+  color: #3e524b;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .plan-inline-banner {
   display: flex;
   align-items: center;
@@ -820,9 +812,9 @@
   gap: 8px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #fef8e7;
-  border: 1px solid #f2dc9b;
-  color: #7c5210;
+  background: #f6f4ef;
+  border: 1px solid #e1d8ca;
+  color: #6b4e27;
   font-size: 12px;
 }
 
@@ -916,7 +908,7 @@
 }
 
 .plan-residual.is-high {
-  color: #b45309;
+  color: #8d5b24;
   font-weight: 600;
 }
 

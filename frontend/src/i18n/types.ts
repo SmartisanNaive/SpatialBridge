@@ -497,6 +497,7 @@ export interface Translations {
     cancelPair: string;
     rePairBanner: (index: number) => string;
     pendingPairBanner: (x: string, y: string) => string;
+    pairsProgress: (count: number) => string;
     pairsNeedThree: string;
     pairsDegenerate: string;
     pairsQualityOk: (count: number, rms: string) => string;

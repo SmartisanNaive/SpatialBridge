@@ -657,7 +657,6 @@ export function ProjectHome({
             disabled={busy || uploading}
             onClick={() => onOpen(activeProcessingProjects[0])}
           >
-            <span className="app-header__status-dot" aria-hidden="true" />
             <TranslatedText text={t.home.processingCount(activeProcessingProjects.length)} />
           </button>
         ) : undefined}

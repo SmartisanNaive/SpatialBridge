@@ -1695,7 +1695,6 @@ export function Workbench({project, onHome, onUpdated}: {project: Project; onHom
                 className={`wb-status-item${canvasShowHeatmap ? ' wb-status-item--accent' : ''}`}
                 onClick={() => handleActivityClick('ion')}
               >
-                {canvasShowHeatmap && <span className="wb-status-dot" aria-hidden="true" />}
                 <span>m/z {formatMz(activeIonChannel.mz, 4)}</span>
               </button>
             )}

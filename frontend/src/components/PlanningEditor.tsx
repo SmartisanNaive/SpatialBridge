@@ -40,6 +40,7 @@ import {editPlan, newTargets} from '../targetEditing';
 import {SequenceOutput} from './SequenceOutput';
 import {TemplateUpload} from './TemplateUpload';
 import {GeneratingLoader} from './GeneratingLoader';
+import {InfoHint} from './InfoHint';
 import {sha256Hex} from '../hash';
 import {apiFetch, apiUrl} from '../api';
 import {TranslatedText, useI18n} from '../i18n';
@@ -621,7 +622,6 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
         <section className="plan-stage">
           <div className="plan-guidance-bar">
             <div className="plan-guidance-pill">
-              <span className={`plan-guidance-dot mode-${mode}`} />
               <span><TranslatedText text={promptText} /></span>
             </div>
             {(pending || editPairIndex !== undefined || mode === 'move') && (
@@ -684,7 +684,6 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 <section key={role} className="plan-viewport-card">
                   <header className="plan-viewport-head">
                     <div className="plan-viewport-title">
-                      <span className={`tab-dot ${isBoard ? 'dot-after' : 'dot-pre'}`} />
                       <strong>
                         <TranslatedText text={isBoard ? t.planning.boardTitle : t.planning.micrographTitle} />
                       </strong>
@@ -822,16 +821,23 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
             {activeTab === 'register' && (
               <div className="plan-tab-pane">
                 {!info.names.mis && <TemplateUpload busy={busy} onFile={attachTemplate} />}
-                {pairs.length < 3 ? (
-                  <Alert type="warning" showIcon message={<TranslatedText text={t.planning.pairsNeedThree} />} />
-                ) : !affineStats.valid ? (
+                {pairs.length >= 3 && !affineStats.valid ? (
                   <Alert type="error" showIcon message={<TranslatedText text={t.planning.pairsDegenerate} />} />
                 ) : (
-                  <Alert
-                    type="success"
-                    showIcon
-                    message={<TranslatedText text={t.planning.pairsQualityOk(pairs.length, affineStats.rmsPx.toFixed(2))} />}
-                  />
+                  <div className="plan-pair-summary">
+                    <span>
+                      <TranslatedText
+                        text={affineStats.valid
+                          ? t.planning.pairsQualityOk(pairs.length, affineStats.rmsPx.toFixed(2))
+                          : t.planning.pairsProgress(pairs.length)}
+                      />
+                    </span>
+                    <InfoHint
+                      content={t.planning.pairsNeedThree}
+                      label={t.planning.pairsNeedThree}
+                      placement="left"
+                    />
+                  </div>
                 )}
 
                 {(editPairIndex !== undefined || pending) && (

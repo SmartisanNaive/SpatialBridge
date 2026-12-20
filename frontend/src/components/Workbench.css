@@ -552,13 +552,6 @@
   color: #a9e2ca;
 }
 
-.wb-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #5be1a6;
-}
-
 .wb-status-sep {
   width: 1px;
   height: 12px;

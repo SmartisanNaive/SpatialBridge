@@ -164,62 +164,38 @@
 .app-header__status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   flex: 0 0 auto;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
 
-.app-header__status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: 0 0 6px;
-}
-
 .app-header__status--processing {
-  color: #21594b;
-  background: #e7f4ee;
-  border: 1px solid #cce6da;
-}
-
-.app-header__status--processing .app-header__status-dot {
-  background: #2d6a5b;
+  color: #265448;
+  background: #f2f6f4;
+  border: 1px solid #d1ded8;
 }
 
 .app-header__status--queued {
-  color: #4f665e;
-  background: #eff4f2;
-  border: 1px solid #d9e4df;
-}
-
-.app-header__status--queued .app-header__status-dot {
-  background: #7d968c;
+  color: #4f5e59;
+  background: #f4f6f5;
+  border: 1px solid #dce2df;
 }
 
 .app-header__status--error {
-  color: #b43c32;
-  background: #fef1f0;
-  border: 1px solid #f7d2cf;
-}
-
-.app-header__status--error .app-header__status-dot {
-  background: #dc4c40;
+  color: #8f352c;
+  background: #f8f2f1;
+  border: 1px solid #e5d0cd;
 }
 
 .app-header__status--warning {
-  color: #8f5c23;
-  background: #fdf6ea;
-  border: 1px solid #f1dec1;
-}
-
-.app-header__status--warning .app-header__status-dot {
-  background: #d08b3b;
+  color: #6b5230;
+  background: #f6f4ef;
+  border: 1px solid #dfd8ca;
 }
 
 .app-header__center {
@@ -275,36 +251,31 @@
   flex: 0 0 auto;
 }
 
-/* Home active-processing pill */
+/* Home active-processing button */
 .app-header__live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   height: 30px;
   padding: 0 11px;
-  border: 1px solid #cde4d9;
+  border: 1px solid #d1ded8;
   border-radius: 6px;
-  background: #edf6f2;
-  color: #1f5749;
+  background: #f2f6f4;
+  color: #235347;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .app-header__live-pill:hover {
-  background: #e1f0e9;
-  border-color: #a9d1bf;
+  background: #e7efeb;
+  border-color: #b8ccc3;
 }
 
 .app-header__live-pill:focus-visible {
   outline: 2px solid #63a88f;
   outline-offset: 2px;
-}
-
-.app-header__live-pill .app-header__status-dot {
-  background: #2d6a5b;
 }
 
 @media (max-width: 1120px) {

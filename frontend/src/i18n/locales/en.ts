@@ -543,6 +543,7 @@ export const en: Translations = {
     cancelPair: 'Cancel pair',
     rePairBanner: (index) => `Re-pairing A${index + 1}: click the micrograph, then the plate`,
     pendingPairBanner: (x, y) => `Micrograph (${x}, ${y}) selected — click corresponding plate spot`,
+    pairsProgress: (count) => `${count} / 3 pairs`,
     pairsNeedThree: 'At least 3 non-collinear landmark pairs are required.',
     pairsDegenerate: 'Landmark pairs are nearly collinear. Spread at least 3 points across the image.',
     pairsQualityOk: (count, rms) => `${count} pairs · Affine RMS ${rms} px`,
