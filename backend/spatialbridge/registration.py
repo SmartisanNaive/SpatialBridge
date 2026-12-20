@@ -441,6 +441,122 @@ def _dedup_markers(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
+def _subpixel_sample(image: np.ndarray, points: np.ndarray) -> np.ndarray:
+    x = points[:, 0].astype(np.float32)
+    y = points[:, 1].astype(np.float32)
+    return cv2.remap(image, x[None, :], y[None, :],
+                     cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[0]
+
+
+def _fit_marker_edge(image: np.ndarray, first: np.ndarray, second: np.ndarray,
+                     search_radius: float) -> tuple[np.ndarray, float] | None:
+    edge = second - first
+    length = float(np.linalg.norm(edge))
+    if length < 4:
+        return None
+    tangent = edge / length
+    normal = np.array([-tangent[1], tangent[0]])
+    sample_count = max(24, round(length * 1.5))
+    positions = np.linspace(first + tangent * 0.12 * length,
+                            second - tangent * 0.12 * length, sample_count)
+    offsets = np.linspace(-search_radius, search_radius, max(9, round(search_radius * 2) + 1))
+    samples = np.stack([_subpixel_sample(image, positions + offset * normal) for offset in offsets], axis=1)
+    gradients = np.abs(np.diff(samples, axis=1))
+    strength = np.median(gradients, axis=0)
+    best = int(np.argmax(strength))
+    if strength[best] < 1.0:
+        return None
+    local_offsets = (offsets[:-1] + offsets[1:]) / 2
+    step = float(local_offsets[1] - local_offsets[0]) if len(local_offsets) > 1 else 1.0
+    # Per-sample peak restricted near the strongest median edge peak keeps
+    # crystals and scratches from pulling the fitted line away from the rim.
+    row_peaks = np.argmax(gradients, axis=1)
+    selected = local_offsets[row_peaks].copy()
+    for row in range(gradients.shape[0]):
+        idx = int(row_peaks[row])
+        if 0 < idx < gradients.shape[1] - 1:
+            left, center, right = gradients[row, idx - 1], gradients[row, idx], gradients[row, idx + 1]
+            denom = left - 2 * center + right
+            if abs(denom) > 1e-6:
+                selected[row] += float(np.clip(0.5 * (left - right) / denom, -0.5, 0.5)) * step
+    residuals = np.abs(selected - local_offsets[best])
+    # Filter gross outliers before fitting, then re-filter once against the line.
+    mad = float(np.median(residuals))
+    gate = max(1.5 * step, 2.5 * 1.4826 * mad)
+    inliers = residuals <= gate
+    if int(inliers.sum()) < max(8, sample_count // 4):
+        return None
+    points = positions[inliers] + selected[inliers, None] * normal
+    centre = np.median(points, axis=0)
+    _, _, vh = np.linalg.svd(points - centre, full_matrices=False)
+    direction = vh[0]
+    if np.dot(direction, tangent) < 0:
+        direction = -direction
+    line_normal = np.array([-direction[1], direction[0]])
+    line_dist = np.abs((points - centre) @ line_normal)
+    tight = line_dist <= max(1.0 * step, 2.5 * 1.4826 * float(np.median(line_dist)))
+    if int(tight.sum()) >= max(8, sample_count // 4):
+        points = points[tight]
+        centre = points.mean(axis=0)
+        _, _, vh = np.linalg.svd(points - centre, full_matrices=False)
+        direction = vh[0]
+        if np.dot(direction, tangent) < 0:
+            direction = -direction
+        line_normal = np.array([-direction[1], direction[0]])
+    return np.array([line_normal[0], line_normal[1], -line_normal @ centre]), float(strength[best])
+
+
+def refine_marker_corners(image: np.ndarray, corners: np.ndarray,
+                          search_radius: float | None = None) -> np.ndarray:
+    """Refine square-hole corners against the unblurred grayscale edges.
+
+    Thresholded contours are deliberately used only for proposal generation. Each
+    side is then fitted from robust subpixel normal-gradient peaks on a local
+    crop and adjacent fitted lines are intersected, preserving subpixel
+    coordinates without letting isolated crystals move a corner or edge.
+    """
+    points = order_quad(np.asarray(corners, dtype=float))
+    side = float(np.mean(np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)))
+    radius = float(search_radius if search_radius is not None else np.clip(side * .08, 2.0, 12.0))
+    pad = int(math.ceil(radius + 4))
+    height, width = image.shape[:2]
+    x0 = max(0, int(math.floor(points[:, 0].min())) - pad)
+    y0 = max(0, int(math.floor(points[:, 1].min())) - pad)
+    x1 = min(width, int(math.ceil(points[:, 0].max())) + pad + 1)
+    y1 = min(height, int(math.ceil(points[:, 1].max())) + pad + 1)
+    roi = image[y0:y1, x0:x1].astype(np.float32)
+    origin = np.array([x0, y0], dtype=float)
+    local_points = points - origin
+    lines: list[np.ndarray] = []
+    for index in range(4):
+        result = _fit_marker_edge(roi, local_points[index], local_points[(index + 1) % 4], radius)
+        if result is None:
+            return points
+        lines.append(result[0])
+    refined = []
+    for index in range(4):
+        first, second = lines[index - 1], lines[index]
+        determinant = first[0] * second[1] - first[1] * second[0]
+        if abs(determinant) < 1e-6:
+            return points
+        refined.append(np.linalg.solve(np.array([[first[0], first[1]],
+                                                  [second[0], second[1]]]),
+                                       -np.array([first[2], second[2]])))
+    result = order_quad(np.asarray(refined, dtype=float) + origin)
+    if not np.isfinite(result).all() or np.max(np.linalg.norm(result - points, axis=1)) > 2.5 * radius:
+        return points
+    return result
+
+
+def _refine_detected_markers(image: np.ndarray, markers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    refined = []
+    for marker in markers:
+        corners = refine_marker_corners(image, marker["corners"])
+        item = dict(marker, corners=corners, centre=corners.mean(axis=0))
+        refined.append(item)
+    return refined
+
+
 def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
     """Detect a square hole enclosed by a round outer contour in either polarity."""
     blurred = cv2.GaussianBlur(image, (5, 5), 0)
@@ -455,7 +571,7 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
             candidates.extend(_extract_marker_candidates(binary, image.shape, threshold))
     unique = _dedup_markers(candidates)
     if len(unique) >= 2:
-        return unique
+        return _refine_detected_markers(image, unique)
 
     # Fallback 1: median smoothing + morphological opening breaks thin bridges
     # (e.g., matrix crystals or fine scratches) on noisy plate images.
@@ -470,7 +586,7 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
             candidates.extend(_extract_marker_candidates(opened, image.shape, threshold))
     unique = _dedup_markers(candidates)
     if len(unique) >= 2:
-        return unique
+        return _refine_detected_markers(image, unique)
 
     # Fallback 2: adaptive thresholding handles uneven shading and rings
     # sitting close to dark scan bands or borders.
@@ -484,7 +600,7 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
             adaptive = cv2.morphologyEx(adaptive, cv2.MORPH_CLOSE, kernel_close)
             candidates.extend(_extract_marker_candidates(adaptive, image.shape, 0))
             candidates.extend(_extract_marker_candidates(255 - adaptive, image.shape, 0))
-    return _dedup_markers(candidates)
+    return _refine_detected_markers(image, _dedup_markers(candidates))
 
 
 def select_two_markers(markers: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:

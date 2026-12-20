@@ -68,6 +68,24 @@ def test_markers_reject_incomplete_or_non_circular_structures(shape):
     assert registration.detect_markers(image) == []
 
 
+def test_refine_marker_corners_rejects_noise_and_crystal_outliers():
+    rng = np.random.default_rng(7)
+    image = np.full((320, 320), 150, dtype=np.float32)
+    cv2.circle(image, (160, 160), 125, 35, -1)
+    cv2.rectangle(image, (105, 105), (215, 215), 150, -1)
+    image = np.clip(image + rng.normal(0, 4, image.shape), 0, 255).astype(np.uint8)
+    for start in ((80, 70), (120, 120), (200, 210), (40, 260)):
+        x, y = start
+        cv2.line(image, (x, y), (x + 100, y + 20), 20, 2)
+
+    expected = np.array([[105., 105.], [215., 105.], [215., 215.], [105., 215.]])
+    initial = expected + np.array([[2., -2.], [-2., 2.], [2., 2.], [-2., -2.]])
+    refined = registration.refine_marker_corners(image, initial)
+
+    assert np.linalg.norm(refined - expected, axis=1).max() < 1.2
+    assert np.linalg.norm(refined - expected) < np.linalg.norm(initial - expected)
+
+
 def test_similarity_maps_landmarks_and_preserves_inverse():
     source = np.array([[0., 0.], [10., 0.]])
     target = np.array([[5., 2.], [5., 22.]])
