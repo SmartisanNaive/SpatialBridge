@@ -472,7 +472,7 @@ export const zh: Translations = {
     originHint: '滚轮缩放，拖动平移，点击目标选中。',
     autoSize: '自动',
     rasterFootprint: (x, y) => `按步长设定的理想区域为 ${x} × ${y} µm。`,
-    tagline: '采集脚本',
+    tagline: '见微，知质。',
     heroTitle: 'MALDI 采集脚本生成器',
     heroDesc: '选定显微图目标，核对工作板位置，生成 flexImaging 采集序列（.mis）。可选下载 Python 脚本用于批量生成。',
     importCardTitle: '新建项目',

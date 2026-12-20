@@ -472,7 +472,7 @@ export const en: Translations = {
     originHint: 'Scroll to zoom, drag to pan, click a target to select.',
     autoSize: 'Auto',
     rasterFootprint: (x, y) => `Raster spacing sets the ideal area to ${x} × ${y} µm.`,
-    tagline: 'Acquisition scripts',
+    tagline: 'Bridge sight and spectrum.',
     heroTitle: 'MALDI Script Generator',
     heroDesc: 'Choose microscopy targets, verify plate positions and generate a flexImaging sequence (.mis). An optional Python script supports batch generation.',
     importCardTitle: 'New Project',
