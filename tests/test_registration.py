@@ -86,6 +86,16 @@ def test_refine_marker_corners_rejects_noise_and_crystal_outliers():
     assert np.linalg.norm(refined - expected) < np.linalg.norm(initial - expected)
 
 
+def test_select_two_markers_ignores_low_quality_far_false_positive():
+    markers = [
+        {"centre": np.array([100., 100.]), "score": .81},
+        {"centre": np.array([110., 900.]), "score": .68},
+        {"centre": np.array([900., 100.]), "score": .32},
+    ]
+    selected = registration.select_two_markers(markers, "synthetic")
+    assert selected[0] is markers[0] and selected[1] is markers[1]
+
+
 def test_similarity_maps_landmarks_and_preserves_inverse():
     source = np.array([[0., 0.], [10., 0.]])
     target = np.array([[5., 2.], [5., 22.]])

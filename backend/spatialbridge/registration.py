@@ -606,8 +606,19 @@ def detect_markers(image: np.ndarray) -> list[dict[str, Any]]:
 def select_two_markers(markers: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
     if len(markers) < 2:
         raise RegistrationError(f"{name}: fewer than two complete circle-square markers were detected")
-    # The microscopy and heat-map image each contain their two widest-separated valid markers.
-    best = max(((a, b) for i, a in enumerate(markers) for b in markers[i + 1:]),
+    # A partial ring or a scratch can form a plausible square inside a circular
+    # contour.  It often appears farther from the real fiducials than either of
+    # the two markers we need, so distance alone can prefer a false diagonal.
+    # Keep the widest pair among candidates with comparable contour quality.
+    scored = [marker for marker in markers if np.isfinite(marker.get("score", 1.0))]
+    if len(scored) >= 2:
+        best_score = max(float(marker["score"]) for marker in scored)
+        quality_floor = max(0.45, 0.72 * best_score)
+        reliable = [marker for marker in scored if float(marker["score"]) >= quality_floor]
+    else:
+        reliable = markers
+    pool = reliable if len(reliable) >= 2 else markers
+    best = max(((a, b) for i, a in enumerate(pool) for b in pool[i + 1:]),
                key=lambda pair: np.linalg.norm(pair[0]["centre"] - pair[1]["centre"]))
     return sorted(best, key=lambda m: m["centre"][0])
 

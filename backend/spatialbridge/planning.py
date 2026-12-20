@@ -110,7 +110,13 @@ def automatic_pairs(pre: Path, board: Path, window: tuple | None, hints: tuple |
     if matched is not None:
         return matched
     if len(candidates) > 2:
-        raise ValueError('ambiguous')
+        scores = [float(marker['score']) for marker in candidates if np.isfinite(marker.get('score', np.nan))]
+        best_score = max(scores, default=1.0)
+        quality_floor = max(0.45, 0.72 * best_score)
+        reliable_count = sum(float(marker.get('score', 1.0)) >= quality_floor for marker in candidates)
+        if reliable_count == len(candidates):
+            raise ValueError('ambiguous')
+        candidates = select_two_markers(candidates, board.name)
     markers = select_two_markers(candidates, board.name)
     registration = marker_registration(board, pre, 'planning', source_marker_pair=markers,
                                        allow_reflection=True)
