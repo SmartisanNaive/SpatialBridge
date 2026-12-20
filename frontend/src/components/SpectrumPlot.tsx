@@ -8,7 +8,7 @@ import {
   snapPeakInWindow,
   type DetectedPeak,
 } from '../spectrumUtils';
-import {useI18n} from '../i18n';
+import {TranslatedText, useI18n} from '../i18n';
 import './SpectrumPlot.css';
 
 export type SpectrumInteractionMode = 'peak' | 'range';
@@ -522,18 +522,20 @@ export function SpectrumPlot({
             ) : hoverPeak ? (
               <div className="spectrum-plot-hud">
                 <strong>m/z {formatMz(hoverPeak.mz, 4)}</strong>
-                <span>{text('强度', 'Int')}: {formatIntensity(hoverPeak.intensity)}</span>
+                <span><TranslatedText text={text('强度', 'Int')} />: {formatIntensity(hoverPeak.intensity)}</span>
               </div>
             ) : null}
 
             <div className="spectrum-plot-hint">
-              {interactionHint ?? (interactionMode === 'range'
-                ? text('拖拽框选 m/z 区间 · 滚轮缩放', 'Drag to brush m/z range · Wheel to zoom')
-                : text('点击峰值生成热图 · 拖拽平移 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Drag to pan · Shift+Drag range · Wheel zoom'))}
+              <TranslatedText
+                text={interactionHint ?? (interactionMode === 'range'
+                  ? text('拖拽框选 m/z 区间 · 滚轮缩放', 'Drag to brush m/z range · Wheel to zoom')
+                  : text('点击峰值生成热图 · 拖拽平移 · Shift+拖拽框选 · 滚轮缩放', 'Click peak for heatmap · Drag to pan · Shift+Drag range · Wheel zoom'))}
+              />
             </div>
           </>
         ) : (
-          <div className="spectrum-plot-empty">{text('暂无光谱数据', 'No spectrum data loaded')}</div>
+          <div className="spectrum-plot-empty"><TranslatedText text={text('暂无光谱数据', 'No spectrum data loaded')} /></div>
         )}
       </div>
     </div>

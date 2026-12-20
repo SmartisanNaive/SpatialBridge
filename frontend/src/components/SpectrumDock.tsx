@@ -88,6 +88,8 @@ export function SpectrumDock({
   onOpenAdvanced,
 }: SpectrumDockProps) {
   const {t, language} = useI18n();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const reducedMotion = useReducedMotion();
   const text = (zh: string, en: string) => (language === 'zh' ? zh : en);
 
@@ -130,12 +132,12 @@ export function SpectrumDock({
         }
       })
       .catch((err) => {
-        if (active) setSpectrumError(errorText(err, language));
+        if (active) setSpectrumError(errorText(err, languageRef.current));
       });
     return () => {
       active = false;
     };
-  }, [open, projectId, language, onMetaChange]);
+  }, [open, projectId, onMetaChange]);
 
   useEffect(() => {
     if (!open || !meanId) return;
@@ -160,11 +162,11 @@ export function SpectrumDock({
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setSpectrumError(errorText(err, language));
+        setSpectrumError(errorText(err, languageRef.current));
         setLoadingSpectrum(false);
       });
     return () => controller.abort();
-  }, [open, meanId, projectId, language]);
+  }, [open, meanId, projectId]);
 
   // Trigger OpenSeadragon resize when dock expands or collapses.
   useEffect(() => {

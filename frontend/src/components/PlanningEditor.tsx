@@ -173,6 +173,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [zoomPercent, setZoomPercent] = useState<{pre: number; board: number}>({pre: 100, board: 100});
 
   const cursorTextRef = useRef<HTMLSpanElement>(null);
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const plateBoundsRef = useRef<number[]>();
   const preViewerRef = useRef<PlanViewerHandle>(null);
   const boardViewerRef = useRef<PlanViewerHandle>(null);
@@ -238,12 +240,12 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
       try {
         await task();
       } catch (e) {
-        setError(planError(e, language));
+        setError(planError(e, languageRef.current));
       } finally {
         setBusy(false);
       }
     },
-    [language],
+    [],
   );
 
   const handleSave = useCallback(() => {
@@ -316,14 +318,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
         });
         if (!controller.signal.aborted) setPreview({input: draft, data: result});
       } catch (e) {
-        if (!controller.signal.aborted) setPreview({input: draft, error: planError(e, language)});
+        if (!controller.signal.aborted) setPreview({input: draft, error: planError(e, languageRef.current)});
       }
     }, 140);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [base, draft, language]);
+  }, [base, draft]);
 
   const selectTargetIndex = useCallback((index: number) => {
     setSelected(index);
