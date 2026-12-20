@@ -1,12 +1,41 @@
-import {useMemo} from 'react';
+import {useCallback, useMemo, useState} from 'react';
 import {useI18n} from '../i18n';
 import {AppHeader} from './AppHeader';
 import {type FolderSheet, FrostedFolderLookbook} from './FrostedFolderLookbook';
 import LetterGlitch from './LetterGlitch';
 import './WorkspaceHome.css';
 
+const FOLDER_OPEN_KEY = 'spatialbridge_home_folder_open';
+let memoryFolderOpen = false;
+
+function readFolderOpen(): boolean {
+  if (typeof window === 'undefined') return memoryFolderOpen;
+  try {
+    const saved = window.sessionStorage.getItem(FOLDER_OPEN_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    // Fall back to in-memory state when sessionStorage is unavailable.
+  }
+  return memoryFolderOpen;
+}
+
+function writeFolderOpen(open: boolean): void {
+  memoryFolderOpen = open;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(FOLDER_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // Keep the in-memory fallback when sessionStorage cannot be written.
+  }
+}
+
 export function WorkspaceHome() {
   const {t: {workspace: w}} = useI18n();
+  const [defaultOpen] = useState(readFolderOpen);
+  const handleOpenChange = useCallback((open: boolean) => {
+    writeFolderOpen(open);
+  }, []);
 
   const sheets = useMemo<FolderSheet[]>(() => [
     {
@@ -48,6 +77,8 @@ export function WorkspaceHome() {
           background="transparent"
           surface="light"
           showHint={false}
+          defaultOpen={defaultOpen}
+          onOpenChange={handleOpenChange}
           height="100dvh"
         />
       </main>
