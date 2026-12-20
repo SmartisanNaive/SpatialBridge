@@ -770,16 +770,26 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           <div className="plan-canvas-row">
             <div role="toolbar" className="plan-tools" aria-label={t.planning.tabTargets}>
               {[
-                {label: t.planning.modeBrowse, icon: <MousePointer />, active: mode === 'browse', run: () => switchMode('browse')},
+                {
+                  label: t.planning.modeBrowse,
+                  icon: <MousePointer />,
+                  active: !overlayOpen && mode === 'browse',
+                  run: () => {
+                    setOverlayOpen(false);
+                    switchMode('browse');
+                  },
+                },
                 ...(activeTab === 'register' ? [
                   ...((manualPairOpen || (pairs.length >= 3 && !affineStats.valid))
-                    ? [{label: t.planning.modePair, icon: <Crosshair />, active: mode === 'anchors', run: () => switchMode('anchors')}, 'sep' as const]
+                    ? [{label: t.planning.modePair, icon: <Crosshair />, active: !overlayOpen && mode === 'anchors', run: () => { setOverlayOpen(false); switchMode('anchors'); }}, 'sep' as const]
                     : []),
                   {
                     label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
                     icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
-                    active: splitLayout === 'stacked',
-                    run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
+                    run: () => {
+                      setOverlayOpen(false);
+                      setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split'));
+                    },
                   },
                   {
                     label: t.planning.overlayPreview,
@@ -789,8 +799,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     run: () => setOverlayOpen((prev) => !prev),
                   },
                 ] : activeTab === 'targets' ? [
-                  {label: t.planning.modePickTargets, icon: <Plus />, active: mode === 'targets', run: () => switchMode('targets')},
-                  {label: t.planning.moveTarget, icon: <Move />, active: mode === 'move', disabled: selected < 0, run: () => switchMode('move')},
+                  {label: t.planning.modePickTargets, icon: <Plus />, active: !overlayOpen && mode === 'targets', run: () => { setOverlayOpen(false); switchMode('targets'); }},
+                  {label: t.planning.moveTarget, icon: <Move />, active: !overlayOpen && mode === 'move', disabled: selected < 0, run: () => { setOverlayOpen(false); switchMode('move'); }},
                   {label: t.planning.deleteTarget, icon: <Trash2 />, disabled: selected < 0, run: () => deleteTarget(selected)},
                   'sep' as const,
                   {label: t.planning.undoEdit, icon: <Undo2 />, disabled: !history.past.length, run: () => undoRedo('undo')},
@@ -800,14 +810,19 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     icon: splitLayout === 'stacked'
                       ? (expanded ? <PanelBottomClose /> : <PanelBottomOpen />)
                       : (expanded ? <PanelRightClose /> : <PanelRightOpen />),
-                    active: expanded,
-                    run: () => setExpanded(!expanded),
+                    active: !overlayOpen && expanded,
+                    run: () => {
+                      setOverlayOpen(false);
+                      setExpanded(!expanded);
+                    },
                   },
                   ...(expanded ? [{
                     label: splitLayout === 'split' ? t.planning.layoutStacked : t.planning.layoutSideBySide,
                     icon: splitLayout === 'split' ? <Rows2 /> : <Columns2 />,
-                    active: splitLayout === 'stacked',
-                    run: () => setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split')),
+                    run: () => {
+                      setOverlayOpen(false);
+                      setSplitLayout((prev) => (prev === 'split' ? 'stacked' : 'split'));
+                    },
                   }] : []),
                   {
                     label: t.planning.overlayPreview,
