@@ -108,6 +108,8 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const abortRef = useRef<AbortController | null>(null);
   const onSelectPlanRef = useRef(onSelectPlan);
   onSelectPlanRef.current = onSelectPlan;
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   useEffect(() => {
     if (!planId) {
@@ -127,7 +129,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
       })
       .catch((e) => {
         if (!active) return;
-        setError(planError(e, language));
+        setError(planError(e, languageRef.current));
         setSession(null);
         onSelectPlanRef.current(undefined);
       })
@@ -137,7 +139,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     return () => {
       active = false;
     };
-  }, [planId, session?.id, language]);
+  }, [planId, session?.id]);
 
   useEffect(() => {
     if (planId || session) return;
@@ -148,7 +150,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
         if (active) setHistory(items);
       })
       .catch((e) => {
-        if (active) setError(planError(e, language));
+        if (active) setError(planError(e, languageRef.current));
       })
       .finally(() => {
         if (active) setHistoryLoading(false);
@@ -156,7 +158,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     return () => {
       active = false;
     };
-  }, [planId, session, language]);
+  }, [planId, session]);
 
   const filteredHistory = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
