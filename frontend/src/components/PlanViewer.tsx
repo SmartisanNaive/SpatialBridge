@@ -371,7 +371,12 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
       latest.current.onHover?.(null);
     };
     const syncSize = () => {
-      osd.viewport.resize();
+      if (viewer.current !== osd || !osd.viewport || !osd.world.getItemCount()) return;
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      // @types/openseadragon declares resize() with 0 args, while runtime requires newContainerSize.
+      (osd.viewport.resize as unknown as (size: OpenSeadragon.Point) => void)(
+        new OpenSeadragon.Point(container.clientWidth, container.clientHeight),
+      );
       osd.viewport.applyConstraints(true);
       reportWindow();
       redraw();
