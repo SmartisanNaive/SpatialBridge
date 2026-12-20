@@ -34,7 +34,7 @@ class MarkerHints(BaseModel):
 class Inputs(BaseModel):
     pre: str
     board: str
-    mis: str
+    mis: str | None = None
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -72,8 +72,12 @@ async def checked_chunk(request: Request, limit: int) -> bytearray:
 
 
 def prepare(folder: Path, names: dict) -> dict:
-    template = load_template(folder / 'mis.mis')
-    info = dict(names=names, **template.describe())
+    template = load_template(folder / 'mis.mis') if names.get('mis') else None
+    info = (
+        dict(names=names, **template.describe())
+        if template is not None
+        else dict(names=names, image='', teach=[], areaCount=0, outlines=[], raster=None, method=None)
+    )
     for role in ('board', 'pre'):
         path = source(folder, role, names)
         try:
@@ -86,7 +90,7 @@ def prepare(folder: Path, names: dict) -> dict:
             if role == 'board' and is_tiff_path(path):
                 with tifffile.TiffFile(path) as tif:
                     calibration = tiff_calibration(tif)
-            if role == 'board' and not inside(template.teach, info[role]).all():
+            if template is not None and role == 'board' and not inside(template.teach, info[role]).all():
                 raise HTTPException(400, 'bounds')
             if role == 'pre':
                 if is_tiff_path(path):
@@ -143,6 +147,8 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
     def create(inputs: Inputs) -> dict:
         names = inputs.model_dump()
         for role, name in names.items():
+            if role == 'mis' and name is None:
+                continue
             validate_name(name, role)
         folder = base / uuid.uuid4().hex
         folder.mkdir(parents=True)

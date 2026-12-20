@@ -172,15 +172,56 @@ def test_marker_hints_reject_repeated_and_distant_clicks():
             select_hinted_markers(markers, np.asarray(hints))
 
 
-def test_new_plan_requires_calibration_template(tmp_path):
+def test_new_plan_allows_optional_calibration_template(tmp_path):
+    image = io.BytesIO()
+    Image.new('L', (100, 100)).save(image, 'PNG')
     with TestClient(create_app(tmp_path)) as client:
         names = dict(pre='pre.png', board='board.png')
-        assert client.post('/api/plans', json=names).status_code == 422
-        assert client.post('/api/plans', json={**names, 'mis': None}).status_code == 422
         assert client.post('/api/plans', json={**names, 'mis': ''}).status_code == 400
-        key = client.post('/api/plans', json={**names, 'mis': 'plate.bak'}).json()['id']
-        assert client.post(f'/api/plans/{key}/prepare').json()['detail'] == 'template'
+        # Creating with a declared template filename still requires uploading it.
+        declared = client.post('/api/plans', json={**names, 'mis': 'plate.bak'}).json()['id']
+        assert client.post(f'/api/plans/{declared}/prepare').json()['detail'] == 'template'
         assert client.get('/api/plans').json() == []
+
+        # Creating without a template (omitted or explicit null) prepares for pixel-only planning.
+        key = client.post('/api/plans', json=names).json()['id']
+        base = f'/api/plans/{key}'
+        mis_headers = {'X-Chunk-SHA256': hashlib.sha256(TEMPLATE).hexdigest()}
+        assert client.put(f'{base}/inputs/mis?offset=0', content=TEMPLATE, headers=mis_headers).status_code == 400
+        for role in ('pre', 'board'):
+            data = image.getvalue()
+            headers = {'X-Chunk-SHA256': hashlib.sha256(data).hexdigest()}
+            assert client.put(f'{base}/inputs/{role}?offset=0', content=data, headers=headers).is_success
+        info = client.post(f'{base}/prepare').json()
+        assert info['names']['mis'] is None
+        assert info['image'] == ''
+        assert info['teach'] == []
+        assert info['areaCount'] == 0
+        assert info['outlines'] == []
+        assert info['raster'] is None
+        assert info['method'] is None
+        assert info['pre'] == [100, 100]
+        assert info['board'] == [100, 100]
+        assert client.get('/api/plans').json()[0]['template'] is None
+
+        plan = dict(pairs=PAIRS, targets=[[20, 20]], raster=[20, 12], confirmed=True)
+        preview = client.post(f'{base}/project/preview', json=plan).json()
+        assert preview['board'][0] == pytest.approx([30, 40])
+        assert preview['stage'] == [] and not preview['regionsValid']
+        for kind in ('mis', 'csv', 'py'):
+            assert client.post(f'{base}/project/{kind}', json=plan).json()['detail'] == 'unattached'
+
+        # Attaching a calibration template later unlocks exports.
+        assert client.put(f'{base}/template?name=late.mis', content=TEMPLATE, headers=mis_headers).is_success
+        assert client.post(f'{base}/project/mis', json=plan).is_success
+
+        # Explicit null is also accepted.
+        key_null = client.post('/api/plans', json={**names, 'mis': None}).json()['id']
+        for role in ('pre', 'board'):
+            data = image.getvalue()
+            headers = {'X-Chunk-SHA256': hashlib.sha256(data).hexdigest()}
+            assert client.put(f'/api/plans/{key_null}/inputs/{role}?offset=0', content=data, headers=headers).is_success
+        assert client.post(f'/api/plans/{key_null}/prepare').json()['names']['mis'] is None
 
 
 def test_board_name_is_advisory_but_teach_points_must_fit(tmp_path):

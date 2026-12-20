@@ -181,8 +181,9 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
 
   const startUpload = async () => {
     const {pre, board, mis} = files;
-    if (!pre || !board || !mis || uploadState !== null) return;
-    const totalBytes = pre.size + board.size + mis.size;
+    if (!pre || !board || uploadState !== null) return;
+    const uploadRoles = roles.filter((role) => Boolean(files[role]));
+    const totalBytes = uploadRoles.reduce((sum, role) => sum + files[role]!.size, 0);
     const controller = new AbortController();
     abortRef.current = controller;
     setError('');
@@ -190,20 +191,20 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     let createdId = '';
 
     try {
-      for (const role of roles) {
+      for (const role of uploadRoles) {
         const errCode = validatePlanFile(role, files[role]!);
         if (errCode) throw new Error(errCode);
       }
       const response = await apiFetch<{id: string}>('/plans', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis.name}),
+        body: JSON.stringify({pre: pre.name, board: board.name, mis: mis?.name ?? null}),
         signal: controller.signal,
       });
       createdId = response.id;
       let sentBytes = 0;
 
-      for (const role of roles) {
+      for (const role of uploadRoles) {
         const file = files[role]!;
         for (let offset = 0; offset < file.size;) {
           if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -310,7 +311,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     },
   };
 
-  const readyToImport = roles.every((role) => Boolean(files[role]?.size)) && uploadState === null;
+  const readyToImport = Boolean(files.pre?.size && files.board?.size) && uploadState === null;
 
   return (
     <div className="planning-page">
