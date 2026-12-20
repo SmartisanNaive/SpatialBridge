@@ -197,6 +197,14 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
         plan = read(folder, 'plan.json') if (folder / 'plan.json').exists() else None
         return {'info': read(folder, 'ready.json'), 'plan': Plan.model_validate(plan) if plan else None}
 
+    @router.delete('/{key}')
+    def delete_plan(key: uuid.UUID) -> dict:
+        folder = directory(key)
+        if key.hex in processing:
+            raise HTTPException(409, 'busy')
+        shutil.rmtree(folder)
+        return {}
+
     @router.put('/{key}')
     def save(key: uuid.UUID, plan: Plan) -> dict:
         write_json(directory(key) / 'plan.json', plan.model_dump())

@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import sys
+import uuid
 import xml.etree.ElementTree as ET
 
 import cv2
@@ -314,3 +315,18 @@ def test_legacy_plan_attach_and_reproduce_script(tmp_path):
     template.write_bytes(TEMPLATE.replace(b'default.m', b'other.m'))
     assert run().returncode != 0
     assert not output.exists()
+
+
+def test_delete_plan(tmp_path):
+    key = uuid.uuid4().hex
+    folder = tmp_path / 'data' / 'plans' / key
+    folder.mkdir(parents=True)
+    info = dict(names=dict(pre='pre.png', board='board.png', mis=None), pre=[100, 100],
+                board=[100, 100], image='', teach=[], areaCount=0, outlines=[], raster=None, method=None)
+    (folder / 'ready.json').write_text(json.dumps(info), encoding='utf-8')
+    with TestClient(create_app(tmp_path / 'data')) as client:
+        assert len(client.get('/api/plans').json()) == 1
+        assert client.delete(f'/api/plans/{key}').is_success
+        assert not folder.exists()
+        assert client.get('/api/plans').json() == []
+        assert client.delete(f'/api/plans/{key}').status_code == 404

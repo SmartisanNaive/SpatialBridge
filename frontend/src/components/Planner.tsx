@@ -1,5 +1,5 @@
 import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Button, Card, Empty, Input, Progress, Spin, Typography} from 'antd';
+import {Alert, Button, Card, Empty, Input, Popconfirm, Progress, Spin, Typography} from 'antd';
 import {
   CloseOutlined,
   FileTextOutlined,
@@ -25,6 +25,13 @@ import CardSwap from './CardSwap';
 import GradientASCII from './GradientASCII';
 import {InfoHint} from './InfoHint';
 import LetterGlitch from './LetterGlitch';
+import ShredOverlay, {
+  prefersReducedMotion,
+  preloadShredImages,
+  prepareShred,
+  resolveShredTexture,
+  type ShredOverlayHandle,
+} from './ShredOverlay';
 import './ProjectHome.css';
 import './planning.css';
 
@@ -82,6 +89,10 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
   const [historyQuery, setHistoryQuery] = useState('');
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Set<string>>(() => new Set());
+  const [deleting, setDeleting] = useState(false);
+  const historySectionRef = useRef<HTMLElement>(null);
+  const shredderRef = useRef<ShredOverlayHandle>(null);
+  const historyItemRefs = useRef(new Map<string, HTMLElement>());
   const roles: PlanInputRole[] = ['mis', 'board', 'pre'];
   const [files, setFiles] = useState<Partial<Record<PlanInputRole, File>>>({});
   const [dragRole, setDragRole] = useState<PlanInputRole | null>(null);
@@ -152,6 +163,43 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
     if (!q) return history;
     return history.filter((item) => item.name.toLowerCase().includes(q) || item.id.toLowerCase().includes(q));
   }, [history, historyQuery]);
+
+  useEffect(() => {
+    if (!filteredHistory.length) return;
+    const timer = window.setTimeout(() => preloadShredImages(historySectionRef.current), 250);
+    return () => window.clearTimeout(timer);
+  }, [filteredHistory.length, selectedHistoryId]);
+
+  const setHistoryItemRef = (id: string) => (node: HTMLElement | null) => {
+    if (node) historyItemRefs.current.set(id, node);
+    else historyItemRefs.current.delete(id);
+  };
+
+  const handleDeletePlan = async (item: HistoryItem) => {
+    if (deleting || uploadState !== null) return;
+    setDeleting(true);
+    setError('');
+    try {
+      const rawEl = historyItemRefs.current.get(item.id);
+      const targetEl = rawEl ? ((rawEl.closest('.card-swap-slot') as HTMLElement | null) ?? rawEl) : null;
+      const prepared = targetEl && !prefersReducedMotion() ? prepareShred(targetEl) : null;
+      const texture = prepared ? await resolveShredTexture(prepared) : null;
+      await apiFetch(`/plans/${encodeURIComponent(item.id)}`, {method: 'DELETE'});
+      if (prepared && texture) {
+        shredderRef.current?.launch(prepared, texture);
+      }
+      const index = filteredHistory.findIndex((entry) => entry.id === item.id);
+      const next = filteredHistory[index + 1] ?? filteredHistory[index - 1] ?? null;
+      setHistory((prev) => prev.filter((entry) => entry.id !== item.id));
+      if (selectedHistoryId === item.id) {
+        setSelectedHistoryId(next ? next.id : null);
+      }
+    } catch (err) {
+      setError(planError(err, language));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleFilePick = (role: PlanInputRole, file: File | undefined) => {
     if (!file || uploadState !== null) return;
@@ -467,7 +515,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
             )}
           </Card>
 
-          <section className="home-lens-card plan-history-card" aria-label={t.planning.historyCardTitle}>
+          <section ref={historySectionRef} className="home-lens-card plan-history-card" aria-label={t.planning.historyCardTitle}>
             <div className="home-lens-heading history-project-heading">
               <div>
                 <h3><TranslatedText text={t.planning.historyCardTitle} /></h3>
@@ -514,7 +562,26 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                     id: item.id,
                     label: item.name,
                     content: (
-                      <article className="history-project-card" aria-label={item.name}>
+                      <article ref={setHistoryItemRef(item.id)} className="history-project-card" aria-label={item.name}>
+                        <Popconfirm
+                          title={t.history.deleteConfirmTitle}
+                          okText={t.history.deleteConfirmOk}
+                          cancelText={t.common.cancel}
+                          okButtonProps={{danger: true}}
+                          placement="topRight"
+                          onConfirm={() => handleDeletePlan(item)}
+                        >
+                          <button
+                            type="button"
+                            className="history-project-delete history-project-delete--card"
+                            disabled={deleting || uploadState !== null}
+                            aria-label={`${t.history.deleteRecord}: ${item.name}`}
+                            title={t.history.deleteRecord}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <CloseOutlined />
+                          </button>
+                        </Popconfirm>
                         {failedThumbnails.has(item.id) ? (
                           <div className="history-project-image history-project-image-placeholder">
                             <span><PictureOutlined /> <TranslatedText text={t.history.noPreview} /></span>
@@ -547,7 +614,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                           <Button
                             type="primary"
                             size="small"
-                            disabled={uploadState !== null}
+                            disabled={deleting || uploadState !== null}
                             onClick={() => openPlan(item.id)}
                           >
                             <TranslatedText text={t.planning.openPlan} />
@@ -562,6 +629,7 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
           </section>
         </div>
       </main>
+      <ShredOverlay ref={shredderRef} />
     </div>
   );
 }
