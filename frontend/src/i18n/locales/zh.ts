@@ -511,7 +511,7 @@ export const zh: Translations = {
     promptMoveTarget: '在采集前显微图上点击新位置以移动当前目标（Esc 取消）。',
     layoutSideBySide: '并排双图',
     layoutStacked: '上下双图',
-    resizePanes: '拖动调整双图宽度，双击恢复均分',
+    resizePanes: '拖动调整双图比例，双击恢复均分',
     layoutSinglePre: '仅显微图',
     layoutSingleBoard: '仅板图',
     fitView: '适应窗口',

@@ -150,7 +150,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [resizingSplit, setResizingSplit] = useState(false);
   const splitRatioRef = useRef(0.5);
   const splitRafRef = useRef<number | null>(null);
-  const splitPendingClientXRef = useRef<number | null>(null);
+  const splitPendingPosRef = useRef<number | null>(null);
   const splitHandleRef = useRef<HTMLDivElement>(null);
   const viewportsRef = useRef<HTMLDivElement>(null);
   const dual = activeTab === 'register' || (activeTab === 'targets' && expanded);
@@ -192,6 +192,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.overlaps ?? [])]), [data]);
   const canExportCsv = Boolean(info.names.mis && data && count && !outside.length);
   const affineStats = useMemo(() => computeAffineResiduals(pairs), [pairs]);
+  const showOverlay = overlayOpen && affineStats.valid && activeTab !== 'export';
+  const isDualView = (layout === 'split' || layout === 'stacked') && !showOverlay;
 
   const change = useCallback((patch: Partial<TargetPlan>) => {
     setError('');
@@ -491,25 +493,28 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     splitHandleRef.current?.setAttribute('aria-valuenow', String(Math.round(next * 100)));
   }, []);
 
-  const flushSplitFromClientX = useCallback((clientX: number) => {
+  const flushSplitFromClientPos = useCallback((clientPos: number) => {
     const el = viewportsRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const usable = Math.max(1, rect.width - SPLIT_VIEWPORT_PADDING - SPLIT_HANDLE_WIDTH);
-    const offset = clientX - rect.left - SPLIT_VIEWPORT_PADDING / 2 - SPLIT_HANDLE_WIDTH / 2;
+    const isHorizontal = layout === 'split';
+    const total = isHorizontal ? rect.width : rect.height;
+    const start = isHorizontal ? rect.left : rect.top;
+    const usable = Math.max(1, total - SPLIT_VIEWPORT_PADDING - SPLIT_HANDLE_WIDTH);
+    const offset = clientPos - start - SPLIT_VIEWPORT_PADDING / 2 - SPLIT_HANDLE_WIDTH / 2;
     applySplitRatioDom(clampSplitRatio(offset / usable));
-  }, [applySplitRatioDom]);
+  }, [applySplitRatioDom, layout]);
 
-  const scheduleSplitFromClientX = useCallback((clientX: number) => {
-    splitPendingClientXRef.current = clientX;
+  const scheduleSplitFromClientPos = useCallback((clientPos: number) => {
+    splitPendingPosRef.current = clientPos;
     if (splitRafRef.current !== null) return;
     splitRafRef.current = window.requestAnimationFrame(() => {
       splitRafRef.current = null;
-      const pendingX = splitPendingClientXRef.current;
-      splitPendingClientXRef.current = null;
-      if (pendingX !== null) flushSplitFromClientX(pendingX);
+      const pendingPos = splitPendingPosRef.current;
+      splitPendingPosRef.current = null;
+      if (pendingPos !== null) flushSplitFromClientPos(pendingPos);
     });
-  }, [flushSplitFromClientX]);
+  }, [flushSplitFromClientPos]);
 
   useEffect(() => {
     splitRatioRef.current = splitRatio;
@@ -524,13 +529,13 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setResizingSplit(true);
-    scheduleSplitFromClientX(e.clientX);
-  }, [scheduleSplitFromClientX]);
+    scheduleSplitFromClientPos(layout === 'split' ? e.clientX : e.clientY);
+  }, [layout, scheduleSplitFromClientPos]);
 
   const handleSplitPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    scheduleSplitFromClientX(e.clientX);
-  }, [scheduleSplitFromClientX]);
+    scheduleSplitFromClientPos(layout === 'split' ? e.clientX : e.clientY);
+  }, [layout, scheduleSplitFromClientPos]);
 
   const handleSplitPointerEnd = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -540,20 +545,22 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
       window.cancelAnimationFrame(splitRafRef.current);
       splitRafRef.current = null;
     }
-    if (splitPendingClientXRef.current !== null) {
-      flushSplitFromClientX(splitPendingClientXRef.current);
-      splitPendingClientXRef.current = null;
+    if (splitPendingPosRef.current !== null) {
+      flushSplitFromClientPos(splitPendingPosRef.current);
+      splitPendingPosRef.current = null;
     }
     setSplitRatio(splitRatioRef.current);
     setResizingSplit(false);
-  }, [flushSplitFromClientX]);
+  }, [flushSplitFromClientPos]);
 
   const handleSplitKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 0.1 : 0.05;
-    if (e.key === 'ArrowLeft') {
+    const decKey = layout === 'split' ? 'ArrowLeft' : 'ArrowUp';
+    const incKey = layout === 'split' ? 'ArrowRight' : 'ArrowDown';
+    if (e.key === decKey) {
       e.preventDefault();
       setSplitRatio((prev) => clampSplitRatio(prev - step));
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === incKey) {
       e.preventDefault();
       setSplitRatio((prev) => clampSplitRatio(prev + step));
     } else if (e.key === 'Home') {
@@ -566,7 +573,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
       e.preventDefault();
       setSplitRatio(0.5);
     }
-  }, []);
+  }, [layout]);
 
   const handleExit = () => {
     if (busy) return;
@@ -848,9 +855,9 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
             </div>
           <div
             ref={viewportsRef}
-            className={`plan-viewports layout-${overlayOpen && affineStats.valid && activeTab !== 'export' ? 'pre' : layout}${resizingSplit ? ' is-resizing' : ''}`}
+            className={`plan-viewports layout-${showOverlay ? 'pre' : layout}${resizingSplit ? ' is-resizing' : ''}`}
             style={
-              layout === 'split' && !(overlayOpen && affineStats.valid && activeTab !== 'export')
+              isDualView
                 ? ({
                     '--plan-split-fr': `${splitRatio}fr`,
                     '--plan-split-rest-fr': `${1 - splitRatio}fr`,
@@ -858,7 +865,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 : undefined
             }
           >
-            {overlayOpen && affineStats.valid && activeTab !== 'export' ? (
+            {showOverlay ? (
               <PlanOverlayView
                 id={id}
                 info={info}
@@ -870,18 +877,18 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               const viewerRef = isBoard ? boardViewerRef : preViewerRef;
               return (
                 <Fragment key={role}>
-                {layout === 'split' && roleIdx === 1 && (
+                {isDualView && roleIdx === 1 && (
                   <div
                     ref={splitHandleRef}
                     role="separator"
-                    aria-orientation="vertical"
+                    aria-orientation={layout === 'split' ? 'vertical' : 'horizontal'}
                     aria-label={t.planning.resizePanes}
                     aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
                     aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
                     aria-valuenow={Math.round(splitRatio * 100)}
                     tabIndex={0}
                     title={t.planning.resizePanes}
-                    className={`plan-split-handle${resizingSplit ? ' is-dragging' : ''}`}
+                    className={`plan-split-handle plan-split-handle--${layout === 'split' ? 'vertical' : 'horizontal'}${resizingSplit ? ' is-dragging' : ''}`}
                     onPointerDown={handleSplitPointerDown}
                     onPointerMove={handleSplitPointerMove}
                     onPointerUp={handleSplitPointerEnd}
