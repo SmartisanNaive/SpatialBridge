@@ -291,11 +291,10 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             if kind in ('csv', 'samples'):
                 rows = [t for t in plan.targets if t.enabled]
                 return Response(coordinates_csv(rows, result, plan, kind == 'samples'), media_type='text/csv')
-            if plan.strategy != 'single':
-                raise ValueError('gridMisUnverified')
-            if not plan.raster:
+            raster = plan.export_raster
+            if not raster:
                 raise ValueError('regions')
-            draft = template.draft(result, plan.raster, plan.append, plan.prefix)
+            draft = template.draft(result, raster, plan.append, plan.prefix)
             if kind == 'py':
                 return Response(python_script(template, info, plan), media_type='text/x-python',
                                 headers={'Content-Disposition': 'attachment; filename="generate.py"'})

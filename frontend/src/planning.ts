@@ -74,6 +74,11 @@ export function samplingSummary(strategy: TargetPlan['strategy'], diameter: numb
   return {step, span: Number((diameter + 2 * step).toPrecision(12)), total: enabled * 9};
 }
 
+export function gridAreaSize(step: number, custom: PlanPoint | null): PlanPoint {
+  const side = Number((3 * step).toPrecision(12));
+  return custom ?? [side, side];
+}
+
 export function buildPlanExportFilename(misName: string, id: string, kind: PlanExport): string {
   const stem = misName.replace(/\.[^.]+$/, '') || 'plan';
   if (kind === 'samples') return `${stem}-${id.slice(0, 8)}-sampling_points.csv`;

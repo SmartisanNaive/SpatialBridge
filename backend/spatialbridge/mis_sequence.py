@@ -115,7 +115,7 @@ class Template:
     def project(self, pairs: list, targets: list, pre: list[int], board: list[int],
                 side: float | None, diameter: float | None,
                 raster: tuple[int, int] | None = None, enabled: list[bool] | None = None,
-                *, grid_step: float | None = None) -> dict:
+                *, grid_step: float | None = None, grid_area: tuple[float, float] | None = None) -> dict:
         if not inside(self.teach, board).all():
             raise ValueError('bounds')
         optical, points, pixels = project_pixels(pairs, targets, pre, board)
@@ -134,7 +134,7 @@ class Template:
                 samples = stage[:, None] + offsets
                 result['overlaps'] = overlapping_spots(samples.reshape(-1, 2), np.repeat(active, 9), diameter, 9)
                 result['sampleOffsets'] = {'stage': offsets.tolist()}
-                result['idealOffsets'] = {}
+                result['coverageOffsets'] = {}
                 half = grid_step + diameter / 2
                 corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half
                 valid = np.ones(len(points), dtype=bool)
@@ -143,15 +143,17 @@ class Template:
                     inverse = np.linalg.inv(matrix[:2, :2])
                     delta = offsets @ inverse.T
                     result['sampleOffsets'][role] = delta.tolist()
-                    result['idealOffsets'][role] = (corners @ inverse.T).tolist()
+                    result['coverageOffsets'][role] = (corners @ inverse.T).tolist()
                     # Exact axis-aligned extents of the transformed circular spots.
                     extent = np.abs(delta).max(axis=0) + np.linalg.norm(inverse, axis=1) * diameter / 2
                     valid &= inside(centers - extent, size_px) & inside(centers + extent, size_px)
                 result['valid'] = valid.tolist()
-                return result
-            result['overlaps'] = overlapping_spots(stage, active, diameter)
+            else:
+                result['overlaps'] = overlapping_spots(stage, active, diameter)
         # Default to one raster interval per axis, in stage coordinates.
         size = (side, side) if side is not None else raster
+        if grid_step is not None:
+            size = grid_area or (3 * grid_step, 3 * grid_step)
         if size and active.any():
             offsets = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * (np.asarray(size) / 2)
             # All targets share the same unrounded corner offsets under an affine map.
@@ -159,7 +161,11 @@ class Template:
             inverse_optical = np.linalg.inv(optical)
             pre_offsets = board_offsets @ inverse_optical[:2, :2].T
             result['idealOffsets'] = {'pre': pre_offsets.tolist(), 'board': board_offsets.tolist()}
-            polygons = np.rint(pixels[:, None] + board_offsets)
+            vertices_px = pixels[:, None] + board_offsets
+            if grid_step is not None:
+                # Remove affine fit noise at half pixels before rounding ties to even.
+                vertices_px = np.round(vertices_px, decimals=9)
+            polygons = np.rint(vertices_px)
             edges = np.roll(polygons, -1, axis=1) - polygons
             turns = edges[:, :, 0] * np.roll(edges[:, :, 1], -1, axis=1) - \
                 edges[:, :, 1] * np.roll(edges[:, :, 0], -1, axis=1)
@@ -173,6 +179,25 @@ class Template:
             cross = edges[:, :, 0] * delta[:, :, 1] - edges[:, :, 1] * delta[:, :, 0]
             centered = (cross > 0).all(axis=1) | (cross < 0).all(axis=1)
             valid = convex & centered & ~duplicate & inside(polygons, board).all(axis=1)
+            if grid_step is not None:
+                # Compute in physical units, including rotation, shear and reflections.
+                vertices = (polygons - pixels[:, None]) @ self.stage[:2, :2].T
+                lengths = np.linalg.norm(edges @ self.stage[:2, :2].T, axis=2)
+                # Quadrilateral area is half the absolute cross product of its diagonals.
+                diagonals = vertices[:, 2:] - vertices[:, :2]
+                area = np.abs(np.linalg.det(diagonals)) / 2
+                # All nine centers are strictly inside iff the four outer centers are.
+                sides = np.roll(vertices, -1, axis=1) - vertices
+                margin = np.abs(sides[:, :, 0] * vertices[:, :, 1] - sides[:, :, 1] * vertices[:, :, 0])
+                required = grid_step * np.abs(sides).sum(axis=2)
+                clipped = (margin <= required + 1e-9).any(axis=1)
+                result['clippedGrids'] = np.flatnonzero(active & valid & clipped).tolist()
+                result['regionStats'] = dict(
+                    dimensions=((lengths[:, :2] + lengths[:, 2:]) / 2).tolist(),
+                    centerShift=np.linalg.norm(vertices.mean(axis=1), axis=1).tolist(),
+                    areaError=((area / (size[0] * size[1]) - 1) * 100).tolist(),
+                    estimatedSpots=(area / grid_step**2).tolist(),
+                )
             result['invalidRegions'] = np.flatnonzero(active & ~valid).tolist()
             result['regionsValid'] = not result['invalidRegions']
             micro = transform_points(inverse_optical, polygons.reshape(-1, 2))
@@ -219,6 +244,8 @@ def read_targets(path: Path, prefix: str) -> list:
     with path.open(encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream, strict=True)
         columns = reader.fieldnames or []
+        if 'point_id' in columns:
+            raise ValueError('Use target coordinates, not individual sampling points')
         x, y = ('pre_x_px', 'pre_y_px') if 'pre_x_px' in columns else ('x', 'y')
         if x not in columns or y not in columns:
             raise ValueError('CSV header must contain x,y or pre_x_px,pre_y_px')
@@ -251,13 +278,15 @@ def main(config: dict) -> None:
             raise ValueError('Template does not match the calibrated plate')
         rows = read_targets(args.csv, config['prefix']) if args.csv else config['targets']
         result = template.project(config['pairs'], [row[1:] for row in rows], config['pre'], config['board'],
-                                  config['side'], config['diameter'], config['raster'])
+                                  **config['settings'])
         result['ids'] = [row[0] for row in rows]
         if not all(result['valid']) or not result['regionsValid']:
             raise ValueError('Outside plate, duplicate, or invalid measurement areas')
-        draft = template.draft(result, config['raster'], config['append'], config['prefix'])
+        draft = template.draft(result, config['settings']['raster'], config['append'], config['prefix'])
         with args.output.open('xb') as stream:
             stream.write(draft)
+        if config['settings']['grid_step'] is not None:
+            print('Experimental grid: verify spot counts and centers in flexImaging before acquisition.')
         if result['overlaps']:
             print(f"Warning: {len(result['overlaps'])} targets with overlapping beam footprints")
         print(f'{len(rows)} new areas. Verify the method, raster and actual spots in flexImaging.')

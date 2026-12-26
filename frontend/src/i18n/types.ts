@@ -580,6 +580,14 @@ export interface Translations {
     gridSpan: string;
     gridBounds: string;
     gridNotice: string;
+    gridFraction: string;
+    gridCustom: string;
+    gridSize: string;
+    roundedSize: string;
+    areaError: string;
+    centerShift: string;
+    estimatedSpots: string;
+    gridSmall: string;
     gridCsv: string;
     gridSaved: string;
     gridConflicts: string;

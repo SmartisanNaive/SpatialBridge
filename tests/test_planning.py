@@ -76,16 +76,29 @@ def test_planning_round_trip(tmp_path):
         assert client.get(base).json()['plan']['strategy'] == 'overlap'
         assert client.get('/api/plans').json()[0]['gridStep'] == 10
         for kind in ('mis', 'py'):
-            assert project(kind, **grid).json()['detail'] == 'gridMisUnverified'
+            assert project(kind, **{**grid, 'gridDiameter': 15}).status_code == 400
+            assert project(kind, **grid, gridArea=[0.1, 0.1]).status_code == 400
+            assert project(kind, **grid, gridArea=[300, 300]).status_code == 400
+        assert project('samples', **{**grid, 'gridDiameter': 15}).is_success
+        assert project('preview', **grid, gridArea=[0, 12]).status_code == 422
         assert project('preview', strategy='unknown').status_code == 422
         assert project('preview', strategy='standard', gridDiameter=0).status_code == 422
         for strategy, step in [('standard', 20), ('overlap', 10)]:
             grid['strategy'] = strategy
             preview = project('preview', **grid).json()
-            assert preview['overlaps'] == [] and not preview['polygons']
+            assert preview['overlaps'] == [] and preview['regionsValid']
+            if strategy == 'overlap':
+                assert preview['polygons'][1] == [[42, 68], [58, 68], [58, 52], [42, 52]]
+                assert preview['regionStats']['estimatedSpots'][1] == pytest.approx(10.24)
+            area = ET.fromstring(project('mis', **grid, side=99, raster=None).content).find('Area')
+            assert area.get('Name') == 'SB0017' and area.get('Type') == '3'
+            assert area.findtext('Method') == 'target.m' and area.findtext('Raster') == f'{step},{step}'
+            assert [p.text for p in area.findall('Point')] == [f'{int(x)},{int(y)}' for x, y in preview['polygons'][1]]
+            assert np.allclose(preview['idealOffsets']['board'][0], [-step * .75, step * .75])
+            assert len(ET.fromstring(project('mis', **grid, append=True).content).findall('Area')) == 2
             assert preview['sampleOffsets']['stage'][0] == [-step, -step]
             assert np.allclose(preview['sampleOffsets']['pre'][0], [-step / 2, step / 2])
-            assert np.allclose(preview['idealOffsets']['board'][0], [-(step + 10) / 2, (step + 10) / 2])
+            assert np.allclose(preview['coverageOffsets']['board'][0], [-(step + 10) / 2, (step + 10) / 2])
             targets = list(csv.DictReader(io.StringIO(project('csv', **grid).content.decode('utf-8-sig'))))
             assert len(targets) == 1 and targets[0]['point_count'] == '9'
             spots = list(csv.DictReader(io.StringIO(project('samples', **grid).content.decode('utf-8-sig'))))
@@ -95,6 +108,24 @@ def test_planning_round_trip(tmp_path):
             assert all(spots[4][key] == value for key, value in targets[0].items())
             assert float(spots[0]['stage_x_um']) == pytest.approx(-step)
             assert float(spots[0]['board_y_px']) == pytest.approx(60 + step / 2)
+        assert project('preview', **grid, gridArea=[20, 32]).json()['clippedGrids'] == [1]
+        rounded = project('preview', strategy='overlap', targets=[[40.2, 40.2]], gridArea=[25, 33]).json()
+        assert rounded['clippedGrids'] == []
+        assert rounded['regionStats']['centerShift'][0] == pytest.approx(0.4 * 2 ** 0.5)
+        assert rounded['regionStats']['areaError'][0] == pytest.approx((24 * 32 / (25 * 33) - 1) * 100)
+        grid['gridArea'] = [24, 32]
+        custom = project('preview', **grid).json()
+        stats = custom['regionStats']
+        assert np.allclose(stats['dimensions'][1], [24, 32])
+        assert stats['estimatedSpots'][1] == pytest.approx(7.68)
+        assert stats['areaError'][1] == pytest.approx(0, abs=1e-9)
+        assert stats['centerShift'][1] == pytest.approx(0, abs=1e-9)
+        script = tmp_path / 'generate_grid.py'
+        script.write_bytes(project('py', **grid).content)
+        output = tmp_path / 'grid.mis'
+        subprocess.run([sys.executable, '-I', script, tmp_path / 'plans' / key / 'mis.mis', output],
+                       check=True, timeout=30)
+        assert output.read_bytes() == project('mis', **grid).content
         assert project('preview', strategy='standard').json()['overlaps'] == [0, 1]
         assert project('preview', strategy='overlap').json()['overlaps'] == []
         edge = dict(strategy='standard', targets=[[12, 20], [76, 30]])

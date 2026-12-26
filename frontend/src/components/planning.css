@@ -565,6 +565,7 @@
   border: 1.5px solid #f0faf6;
 }
 
+.swatch-coverage { border: 1.5px dashed #68e1ed; }
 .swatch-export { border: 1.5px dashed #ffab50; }
 .swatch-original { border: 1.5px dotted #d5afff; }
 

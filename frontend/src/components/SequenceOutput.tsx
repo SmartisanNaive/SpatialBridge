@@ -2,7 +2,7 @@ import {type ReactNode, useEffect, useMemo, useState} from 'react';
 import {Alert, Button, Checkbox, Input, InputNumber} from 'antd';
 import {Download, FileSpreadsheet} from 'lucide-react';
 import {TranslatedText, useI18n} from '../i18n';
-import {isBoardFilenameMismatch, sanitizeAreaPrefix} from '../planning';
+import {gridAreaSize, isBoardFilenameMismatch, samplingSummary, sanitizeAreaPrefix} from '../planning';
 import type {PlanExport, PlanInfo, PlanProjection, TargetPlan} from '../types';
 import {AcquisitionReview} from './AcquisitionReview';
 
@@ -26,7 +26,8 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
   regionControls, change, locateTarget, onSetBeam, downloadExport}: Props) {
   const {t} = useI18n();
   const {raster} = draft;
-  const grid = draft.strategy !== 'single';
+  const grid = samplingSummary(draft.strategy, draft.gridDiameter, 1);
+  const area = grid && gridAreaSize(grid.step, draft.gridArea);
   const [prefixInput, setPrefixInput] = useState(draft.prefix);
   const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
     draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
@@ -88,6 +89,12 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         >
           <TranslatedText text={t.planning.exportCsv} />
         </Button>
+        {grid && (
+          <Button block icon={<FileSpreadsheet size={15} />} disabled={busy || !canExportCsv}
+            onClick={() => downloadExport('samples')}>
+            {t.planning.gridCsv}
+          </Button>
+        )}
       </div>
 
       <div className="plan-section-card">
@@ -108,61 +115,84 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           />
         </div>
 
-        {grid ? <>
-          {regionControls}
-          <Alert type="info" showIcon message={t.planning.gridNotice} />
-        </> : <>
-        <div className="plan-field-row">
-          <span><TranslatedText text={t.planning.squareSideLabel} /></span>
-          <InputNumber<number>
-            size="small"
-            min={0.01}
-            max={100000}
-            placeholder={t.planning.autoSize}
-            disabled={busy}
-            value={draft.side}
-            onChange={(side) => change({side})}
-          />
-        </div>
+        {grid && area ? (
+          <>
+            <Alert type="warning" showIcon message={t.planning.gridNotice} />
+            <div className="plan-field-row">
+              <span>Raster (µm)</span><code>{grid.step} × {grid.step}</code>
+            </div>
+            <Checkbox checked={Boolean(draft.gridArea)} disabled={busy}
+              onChange={(e) => change({gridArea: e.target.checked ? area : null})}>
+              {t.planning.gridCustom}
+            </Checkbox>
+            <div className="plan-field-row">
+              <span>{t.planning.gridSize}</span>
+              <div className="plan-raster-inputs">
+                {([0, 1] as const).map((axis) => (
+                  <InputNumber<number> key={axis} size="small" aria-label={`MIS ${axis ? 'Y' : 'X'}`}
+                    min={0.01} max={300000} disabled={busy || !draft.gridArea} value={area[axis]}
+                    onChange={(value) => {
+                      if (value !== null) change({gridArea: axis ? [area[0], value] : [value, area[1]]});
+                    }} />
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="plan-field-row">
+              <span><TranslatedText text={t.planning.squareSideLabel} /></span>
+              <InputNumber<number>
+                size="small"
+                min={0.01}
+                max={100000}
+                placeholder={t.planning.autoSize}
+                disabled={busy}
+                value={draft.side}
+                onChange={(side) => change({side})}
+              />
+            </div>
 
-        <div className="plan-field-row">
-          <span><TranslatedText text={t.planning.rasterLabel} /></span>
-          <div className="plan-raster-inputs">
-            <InputNumber<number>
-              size="small"
-              aria-label="Raster X"
-              placeholder="X"
-              precision={0}
-              min={1}
-              max={100000}
-              disabled={busy}
-              value={rasterDraft[0]}
-              onBlur={handleRasterBlur}
-              onChange={(v) => updateRasterAxis(0, v)}
-            />
-            <span className="plan-raster-sep">×</span>
-            <InputNumber<number>
-              size="small"
-              aria-label="Raster Y"
-              placeholder="Y"
-              precision={0}
-              min={1}
-              max={100000}
-              disabled={busy}
-              value={rasterDraft[1]}
-              onBlur={handleRasterBlur}
-              onChange={(v) => updateRasterAxis(1, v)}
-            />
-          </div>
-        </div>
+            <div className="plan-field-row">
+              <span><TranslatedText text={t.planning.rasterLabel} /></span>
+              <div className="plan-raster-inputs">
+                <InputNumber<number>
+                  size="small"
+                  aria-label="Raster X"
+                  placeholder="X"
+                  precision={0}
+                  min={1}
+                  max={100000}
+                  disabled={busy}
+                  value={rasterDraft[0]}
+                  onBlur={handleRasterBlur}
+                  onChange={(v) => updateRasterAxis(0, v)}
+                />
+                <span className="plan-raster-sep">×</span>
+                <InputNumber<number>
+                  size="small"
+                  aria-label="Raster Y"
+                  placeholder="Y"
+                  precision={0}
+                  min={1}
+                  max={100000}
+                  disabled={busy}
+                  value={rasterDraft[1]}
+                  onBlur={handleRasterBlur}
+                  onChange={(v) => updateRasterAxis(1, v)}
+                />
+              </div>
+            </div>
 
-        {!regionControls && draft.side === null && raster && !rasterPartial && (
-          <p className="plan-export-note"><TranslatedText text={t.planning.rasterFootprint(raster[0], raster[1])} /></p>
+            {!regionControls && draft.side === null && raster && !rasterPartial && (
+              <p className="plan-export-note"><TranslatedText text={t.planning.rasterFootprint(raster[0], raster[1])} /></p>
+            )}
+            {rasterPartial && (
+              <Alert type="info" showIcon message={<TranslatedText text={t.planning.rasterIncomplete} />} />
+            )}
+
+          </>
         )}
-        {rasterPartial && (
-          <Alert type="info" showIcon message={<TranslatedText text={t.planning.rasterIncomplete} />} />
-        )}
-
         {regionControls}
 
         {info.areaCount > 0 && (
@@ -175,7 +205,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           </Checkbox>
         )}
 
-        {(draft.side || raster) && draft.targets.length > 0 && data && !data.regionsValid && (
+        {(grid || draft.side || raster) && draft.targets.length > 0 && data && !data.regionsValid && (
           <Alert type="warning" showIcon message={<TranslatedText text={t.planning.regionsInvalidWarning} />} />
         )}
 
@@ -192,7 +222,6 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           <p className="plan-export-note"><TranslatedText text={t.planning.scriptHelp} /></p>
           <code className="sequence-command">uv run generate.py template.mis output.mis</code>
         </details>
-        </>}
       </div>
     </>
   );

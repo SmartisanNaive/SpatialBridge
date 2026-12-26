@@ -140,7 +140,7 @@ def pixel_preview(pairs: list, targets: list, info: dict) -> dict:
 def python_script(template: Template, info: dict, plan) -> bytes:
     config = dict(digest=template.digest, pre=info['pre'], board=info['board'], pairs=plan.pairs,
                   targets=[[t.id, *t.position] for t in plan.targets if t.enabled],
-                  raster=plan.raster, side=plan.side, diameter=plan.diameter,
+                  settings=plan.projection_settings(),
                   append=plan.append, prefix=plan.prefix)
     source = Path(__file__).with_name('mis_sequence.py').read_text(encoding='utf-8')
     payload = json.dumps(config, allow_nan=False, separators=(',', ':'))

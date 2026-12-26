@@ -67,6 +67,7 @@ import {
   PLAN_MAX_TARGETS,
   buildPlanExportFilename,
   samplingSummary,
+  gridAreaSize,
   computeAffineResiduals,
   findNearestPointIndex,
   formatPoint,
@@ -112,6 +113,7 @@ function initialPlan(info: PlanInfo): TargetPlan {
     side: null,
     strategy: info.names.mis ? 'standard' : 'single',
     gridDiameter: 20,
+    gridArea: null,
     diameter: null,
     confirmed: false,
     append: false,
@@ -197,7 +199,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const data = preview?.input === draft ? preview.data : undefined;
   const dirty = saved !== draft;
   const outside = useMemo(() => records.flatMap((row, i) => row.enabled && data?.valid[i] === false ? [i] : []), [records, data]);
-  const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.overlaps ?? [])]), [data]);
+  const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.clippedGrids ?? []), ...(data?.overlaps ?? [])]), [data]);
   const canExportCsv = Boolean(info.names.mis && data && count && !outside.length);
   const affineStats = useMemo(() => computeAffineResiduals(pairs), [pairs]);
   const showOverlay = overlayOpen && affineStats.valid && activeTab !== 'export';
@@ -660,7 +662,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const rolesToRender: PlanRole[] =
     layout === 'pre' ? ['pre'] : layout === 'board' ? ['board'] : ['pre', 'board'];
 
-  const canExportMis = !grid && canExportCsv && Boolean(info.method && data?.regionsValid && raster);
+  const validRaster = grid ? Number.isInteger(grid.step) : Boolean(raster);
+  const canExportMis = canExportCsv && validRaster && Boolean(info.method && data?.regionsValid);
 
   const nextTab = activeTab === 'export' ? 'targets'
     : activeTab === 'targets' ? (pairs.length >= 3 && affineStats.valid ? 'export' : 'register')
@@ -687,40 +690,38 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   ) : null;
 
   const layerTab = activeTab === 'export' ? 'export' : 'targets';
-  const ideal = grid ? showCoverage : layers[layerTab].ideal;
-  const exported = !grid && layers[layerTab].exported;
+  const {ideal, exported} = layers[layerTab];
   const changeLayer = (key: 'ideal' | 'exported', checked: boolean) => {
     setLayers((prev) => ({...prev, [layerTab]: {...prev[layerTab], [key]: checked}}));
   };
-  const idealSize = draft.side === null ? raster : [draft.side, draft.side];
-  const regionControls = grid ? (
-    <>
-      <div className="plan-kv-grid">
-        <span>{t.planning.gridStep}</span><code>{grid.step} µm</code>
-        <span>{t.planning.gridOverlap}</span><code>{draft.strategy === 'standard' ? 0 : 50}%</code>
-        <span>{t.planning.gridSpan}</span><code>{grid.span} × {grid.span} µm</code>
-        <span>{t.planning.plannedPoints}</span><code>{count} × 9 = {grid.total}</code>
-      </div>
-      <div className="plan-layers">
-        <Checkbox checked={showSamples} onChange={(e) => setShowSamples(e.target.checked)}>{t.planning.plannedPoints}</Checkbox>
-        <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
-        <Checkbox checked={ideal} onChange={(e) => setShowCoverage(e.target.checked)}>{t.planning.gridSpan}</Checkbox>
-      </div>
-      <p className="plan-export-note">{t.planning.gridHint}</p>
-    </>
-  ) : info.names.mis && (
-    <>
+  const idealSize = grid ? gridAreaSize(grid.step, draft.gridArea) : draft.side === null ? raster : [draft.side, draft.side];
+  const regionControls = info.names.mis && <>
+      {grid && (
+        <>
+          <div className="plan-kv-grid">
+            <span>{t.planning.gridStep}</span><code>{grid.step} µm</code>
+            <span>{t.planning.gridOverlap}</span><code>{draft.strategy === 'standard' ? 0 : 50}%</code>
+            <span>{t.planning.gridSpan}</span><code>{grid.span} × {grid.span} µm</code>
+            <span>{t.planning.plannedPoints}</span><code>{count} × 9 = {grid.total}</code>
+          </div>
+          <div className="plan-layers">
+            <Checkbox checked={showSamples} onChange={(e) => setShowSamples(e.target.checked)}>{t.planning.plannedPoints}</Checkbox>
+            <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+            <Checkbox checked={showCoverage} onChange={(e) => setShowCoverage(e.target.checked)}>{t.planning.gridSpan}</Checkbox>
+          </div>
+          <p className="plan-export-note">{t.planning.gridHint}</p>
+        </>
+      )}
       <div className="plan-layers" aria-label={t.planning.layers}>
         <Checkbox checked={ideal} onChange={(e) => changeLayer('ideal', e.target.checked)}>
-          <TranslatedText text={grid ? t.planning.gridSpan : t.planning.legendIdealArea} />{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
+          <TranslatedText text={t.planning.legendIdealArea} />{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
         </Checkbox>
         <Checkbox checked={exported} onChange={(e) => changeLayer('exported', e.target.checked)}>
           <TranslatedText text={t.planning.legendExportArea} />
         </Checkbox>
       </div>
       <p className="plan-export-note"><TranslatedText text={idealSize ? t.planning.regionRounding : t.planning.noStep} /></p>
-    </>
-  );
+    </>;
 
   const stepTabs = (
     <div className="plan-steps" role="tablist" aria-label={t.planning.tagline} onKeyDown={handleTabListKeyDown}>
@@ -983,6 +984,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       sampleOffsets={data?.sampleOffsets?.[role]}
                       showSamples={showSamples}
                       footprint={showBeam && diameter ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
+                      coverageOffsets={showCoverage ? data?.coverageOffsets?.[role] : undefined}
                       idealOffsets={ideal ? data?.idealOffsets?.[role] : undefined}
                       exportRegions={exported ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
                       originals={isBoard && ((activeTab !== 'export' && originals) || draft.append) ? info.outlines : undefined}
@@ -1021,8 +1023,11 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               {(targets.length > 0 || activeTab !== 'register') && (
                 <span><i className="legend-swatch swatch-target" /><TranslatedText text={t.planning.legendTarget} /></span>
               )}
+              {grid && showCoverage && (
+                <span><i className="legend-swatch swatch-coverage" />{t.planning.gridSpan}</span>
+              )}
               {info.names.mis && ideal && (
-                <span><i className="legend-swatch swatch-ideal" /><TranslatedText text={grid ? t.planning.gridSpan : t.planning.legendIdealArea} /></span>
+                <span><i className="legend-swatch swatch-ideal" /><TranslatedText text={t.planning.legendIdealArea} /></span>
               )}
               {info.names.mis && exported && (
                 <span><i className="legend-swatch swatch-export" /><TranslatedText text={t.planning.legendExportArea} /></span>
@@ -1260,7 +1265,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                     <Select<TargetPlan['strategy']> size="small" style={{width: 148}} aria-label={t.planning.samplingMode}
                       disabled={busy || !info.names.mis} value={draft.strategy}
                       options={(['single', 'standard', 'overlap'] as const).map((value) => ({value, label: t.planning[value]}))}
-                      onChange={(strategy) => change({strategy})} />
+                      onChange={(strategy) => change({strategy, gridArea: null})} />
                   </div>
                   <div className="plan-field-row">
                     <span><TranslatedText text={t.planning.beamDiameterLabel} /></span>
@@ -1514,16 +1519,16 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
           <div className="plan-step-action">
             {activeTab === 'export' && info.names.mis ? (
               <>
-                {!grid && !canExportMis && (
+                {!canExportMis && (
                   <p className="plan-step-hint">
                     <TranslatedText
                       text={
                         outside.length > 0
-                          ? t.planning.targetsOutOfBounds
+                          ? (grid ? t.planning.gridBounds : t.planning.targetsOutOfBounds)
                           : !info.method
                             ? t.planning.methodMissing
-                            : !raster
-                              ? t.planning.noStep
+                            : !validRaster
+                              ? (grid ? t.planning.gridFraction : t.planning.noStep)
                               : data && !data.regionsValid
                                 ? t.planning.regionsInvalidWarning
                                 : ''
@@ -1535,18 +1540,14 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   <Button disabled={busy} onClick={() => goTo('targets')}>
                     <TranslatedText text={t.planning.backTargets} />
                   </Button>
-                  {grid ? (
-                    <Button type="primary" disabled={busy || !canExportCsv} onClick={() => downloadExport('samples')}>
-                      {t.planning.gridCsv}
-                    </Button>
-                  ) : <Button
+                  <Button
                     type="primary"
                     icon={<FileCode2 size={15} />}
                     disabled={busy || !canExportMis}
                     onClick={() => downloadExport('mis')}
                   >
                     <TranslatedText text={t.planning.saveMisDraft} />
-                  </Button>}
+                  </Button>
                 </div>
               </>
             ) : (

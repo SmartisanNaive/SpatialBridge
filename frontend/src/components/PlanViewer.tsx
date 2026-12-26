@@ -31,6 +31,7 @@ interface Props {
   sampleOffsets?: PlanPoint[];
   showSamples: boolean;
   footprint?: PlanPair;
+  coverageOffsets?: PlanPoint[];
   idealOffsets?: PlanPoint[];
   exportRegions?: PlanPoint[][];
   originals?: PlanPoint[][];
@@ -205,6 +206,13 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     const isHovered = i === props.hoveredTarget;
     const isOut = props.valid?.[i] === false;
 
+    if (row.enabled && props.coverageOffsets) {
+      ctx.strokeStyle = '#68e1ed';
+      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = 1.5;
+      outline(props.coverageOffsets.map(([dx, dy]) => [p[0] + dx, p[1] + dy]));
+      ctx.setLineDash([]);
+    }
     if (ideal) {
       ctx.strokeStyle = '#f0faf6';
       ctx.lineWidth = isSelected ? 2 : 1.25;
@@ -430,6 +438,7 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     props.sampleOffsets,
     props.showSamples,
     props.footprint,
+    props.coverageOffsets,
     props.idealOffsets,
     props.exportRegions,
     props.originals,

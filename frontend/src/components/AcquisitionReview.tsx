@@ -17,9 +17,13 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
   const target = plan.targets[selected];
   const count = plan.targets.filter((row) => row.enabled).length;
   const grid = plan.strategy !== 'single';
+  const stats = data?.regionStats;
+  const reviewIndex = target?.enabled ? selected : plan.targets.findIndex((row) => row.enabled);
+  const review = plan.targets[reviewIndex];
   const checks = [
     {label: grid ? text.gridBounds : text.outside, indices: outside},
-    ...(grid ? [] : [{label: text.invalidCount, indices: data?.invalidRegions}]),
+    {label: text.invalidCount, indices: data?.invalidRegions},
+    ...(grid ? [{label: text.gridSmall, indices: data?.clippedGrids}] : []),
     {label: grid ? text.gridConflicts : text.beamConflicts, indices: grid || plan.diameter ? data?.overlaps : undefined, hint: !grid && !plan.diameter ? text.noBeam : undefined},
   ];
   return (
@@ -43,13 +47,19 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
           )}
         </div>
       ))}
-      {target?.enabled && data && (
+      {review && data && (
         <>
           <hr className="plan-divider" />
           <div className="plan-kv-grid">
-            <strong>{plan.prefix}{String(target.id).padStart(4, '0')}</strong>
-            <code>{target.name || target.group || '—'}</code>
-            <span><TranslatedText text={text.stageCoordsLabel} /></span><code>{formatPoint(data.stage[selected], 2)}</code>
+            <strong>{plan.prefix}{String(review.id).padStart(4, '0')}</strong>
+            <code>{review.name || review.group || '—'}</code>
+            <span><TranslatedText text={text.stageCoordsLabel} /></span><code>{formatPoint(data.stage[reviewIndex], 2)}</code>
+            {stats && <>
+              <span>{text.roundedSize}</span><code>{stats.dimensions[reviewIndex].map((n) => n.toFixed(2)).join(' × ')} µm</code>
+              <span>{text.centerShift}</span><code>{stats.centerShift[reviewIndex].toFixed(2)} µm</code>
+              <span>{text.areaError}</span><code>{stats.areaError[reviewIndex].toFixed(2)}%</code>
+              <span>{text.estimatedSpots}</span><code>≈ {stats.estimatedSpots[reviewIndex].toFixed(2)}</code>
+            </>}
           </div>
         </>
       )}

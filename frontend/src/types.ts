@@ -273,6 +273,7 @@ export type PlanExport = 'mis' | 'csv' | 'py' | 'samples';
 export interface TargetPlan {
   strategy: 'single' | 'standard' | 'overlap';
   gridDiameter: number;
+  gridArea: PlanPoint | null;
   nextId: number;
   raster: PlanPoint | null;
   append: boolean;
@@ -284,6 +285,9 @@ export interface TargetPlan {
   confirmed: boolean;
 }
 export interface PlanProjection {
+  clippedGrids?: number[];
+  regionStats?: {dimensions: PlanPoint[]; centerShift: number[]; areaError: number[]; estimatedSpots: number[]};
+  coverageOffsets?: {pre: PlanPoint[]; board: PlanPoint[]};
   sampleOffsets?: {pre: PlanPoint[]; board: PlanPoint[]; stage: PlanPoint[]};
   overlaps: number[];
   invalidRegions: number[];
