@@ -1,5 +1,5 @@
 """Acquisition plan persistence and selection, independent of HTTP."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_validator
 
@@ -17,6 +17,8 @@ class Target(BaseModel):
 class Plan(BaseModel):
     pairs: list[tuple[Point, Point]] = Field(max_length=512)
     targets: list[Target] = Field(max_length=10000)
+    strategy: Literal['single', 'standard', 'overlap'] = 'single'
+    gridDiameter: FiniteFloat = Field(20, ge=0.01, le=100000)
     side: FiniteFloat | None = Field(None, gt=0, le=100000)
     diameter: FiniteFloat | None = Field(None, gt=0, le=100000)
     confirmed: bool = False
@@ -41,13 +43,21 @@ class Plan(BaseModel):
         self.nextId = max(self.nextId, max(ids, default=0) + 1)
         return self
 
+    @property
+    def grid_step(self) -> float | None:
+        if self.strategy == 'single':
+            return None
+        return self.gridDiameter / (2 if self.strategy == 'overlap' else 1)
+
     def project(self, template, info: dict, preview: bool) -> dict:
         active = [t for t in self.targets if t.enabled]
         rows = self.targets if preview else active
         if not preview and (not self.confirmed or not active):
             raise ValueError('confirm')
+        step = self.grid_step
         result = template.project(self.pairs, [t.position for t in rows], info['pre'], info['board'],
-                                  self.side, self.diameter, self.raster, [t.enabled for t in rows])
+                                  self.side, self.gridDiameter if step else self.diameter, self.raster,
+                                  [t.enabled for t in rows], grid_step=step)
         if not preview and not all(result['valid']):
             raise ValueError('confirm')
         result['ids'] = [t.id for t in rows]

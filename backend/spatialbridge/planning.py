@@ -147,11 +147,27 @@ def python_script(template: Template, info: dict, plan) -> bytes:
     return source.replace('CONFIG = None', f'CONFIG = json.loads({payload!r})', 1).encode('utf-8')
 
 
-def coordinates_csv(targets: list, result: dict, prefix: str) -> bytes:
+def coordinates_csv(rows: list, result: dict, plan, samples: bool = False) -> bytes:
     output = io.StringIO(newline='')
     writer = csv.writer(output)
-    writer.writerow(['target', 'pre_x_px', 'pre_y_px', 'board_x_px', 'board_y_px',
-                     'stage_x_um', 'stage_y_um'])
-    for i, (point, board, stage) in enumerate(zip(targets, result['board'], result['stage'], strict=True)):
-        writer.writerow([f"{prefix}{result['ids'][i] if 'ids' in result else i + 1:04d}", *point, *board, *stage])
+    coordinates = ['pre_x_px', 'pre_y_px', 'board_x_px', 'board_y_px', 'stage_x_um', 'stage_y_um']
+    offsets = result.get('sampleOffsets')
+    count = len(offsets['stage']) if offsets else 1
+    metadata = ['strategy', 'point_count', 'diameter_um', 'step_um', 'name', 'group'] if offsets else []
+    detail = ['point_id', 'row', 'col', 'is_center'] if samples else []
+    writer.writerow(['target', *coordinates, *metadata, *detail])
+    for target, board, stage in zip(rows, result['board'], result['stage'], strict=True):
+        label = f'{plan.prefix}{target.id:04d}'
+        centers = [*target.position, *board, *stage]
+        # Keep user-provided labels as text in spreadsheet applications.
+        labels = ["'" + v if v.lstrip().startswith(('=', '+', '-', '@')) else v for v in (target.name, target.group)]
+        values = [plan.strategy, count, plan.gridDiameter, plan.grid_step, *labels] if offsets else []
+        if not samples:
+            writer.writerow([label, *centers, *values])
+            continue
+        for index in range(count):
+            delta = [v for role in ('pre', 'board', 'stage') for v in offsets[role][index]]
+            point = [a + b for a, b in zip(centers, delta, strict=True)]
+            writer.writerow([label, *point, *values, f'P{index + 1:02d}', index // 3 + 1,
+                             index % 3 + 1, index == count // 2])
     return output.getvalue().encode('utf-8-sig')

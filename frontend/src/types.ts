@@ -269,7 +269,10 @@ export interface AcquisitionTarget {
   group: string;
   enabled: boolean;
 }
+export type PlanExport = 'mis' | 'csv' | 'py' | 'samples';
 export interface TargetPlan {
+  strategy: 'single' | 'standard' | 'overlap';
+  gridDiameter: number;
   nextId: number;
   raster: PlanPoint | null;
   append: boolean;
@@ -281,6 +284,7 @@ export interface TargetPlan {
   confirmed: boolean;
 }
 export interface PlanProjection {
+  sampleOffsets?: {pre: PlanPoint[]; board: PlanPoint[]; stage: PlanPoint[]};
   overlaps: number[];
   invalidRegions: number[];
   idealOffsets: {pre: PlanPoint[]; board: PlanPoint[]} | null;

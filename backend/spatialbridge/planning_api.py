@@ -140,6 +140,7 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             items.append(dict(id=folder.name, name=info['names']['pre'], template=info['names']['mis'],
                               modified=(saved if plan else path).stat().st_mtime,
                               count=sum(t.enabled for t in plan.targets) if plan else 0,
+                              strategy=plan.strategy if plan else None, gridStep=plan.grid_step if plan else None,
                               pairs=len(plan.pairs) if plan else 0, raster=plan.raster if plan else None))
         return sorted(items, key=lambda item: item['modified'], reverse=True)
 
@@ -273,7 +274,7 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             raise HTTPException(400, 'ambiguous' if str(exc) == 'ambiguous' else 'markers') from exc
 
     @router.post('/{key}/project/{kind}')
-    def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'mis', 'py'], plan: Plan):
+    def project(key: uuid.UUID, kind: Literal['preview', 'csv', 'samples', 'mis', 'py'], plan: Plan):
         folder = directory(key)
         info = read(folder, 'ready.json')
         try:
@@ -285,9 +286,13 @@ def planning_router(data_dir: Path, pool: ThreadPoolExecutor) -> APIRouter:
             result = plan.project(template, info, kind == 'preview')
             if kind == 'preview':
                 return result
-            if kind == 'csv':
-                points = [t.position for t in plan.targets if t.enabled]
-                return Response(coordinates_csv(points, result, plan.prefix), media_type='text/csv')
+            if kind == 'samples' and plan.strategy == 'single':
+                raise ValueError('gridRequired')
+            if kind in ('csv', 'samples'):
+                rows = [t for t in plan.targets if t.enabled]
+                return Response(coordinates_csv(rows, result, plan, kind == 'samples'), media_type='text/csv')
+            if plan.strategy != 'single':
+                raise ValueError('gridMisUnverified')
             if not plan.raster:
                 raise ValueError('regions')
             draft = template.draft(result, plan.raster, plan.append, plan.prefix)

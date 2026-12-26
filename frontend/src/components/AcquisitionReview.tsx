@@ -16,10 +16,11 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
   const {t: {planning: text}} = useI18n();
   const target = plan.targets[selected];
   const count = plan.targets.filter((row) => row.enabled).length;
+  const grid = plan.strategy !== 'single';
   const checks = [
-    {label: text.outside, indices: outside},
-    {label: text.invalidCount, indices: data?.invalidRegions},
-    {label: text.beamConflicts, indices: plan.diameter ? data?.overlaps : undefined, hint: !plan.diameter ? text.noBeam : undefined},
+    {label: grid ? text.gridBounds : text.outside, indices: outside},
+    ...(grid ? [] : [{label: text.invalidCount, indices: data?.invalidRegions}]),
+    {label: grid ? text.gridConflicts : text.beamConflicts, indices: grid || plan.diameter ? data?.overlaps : undefined, hint: !grid && !plan.diameter ? text.noBeam : undefined},
   ];
   return (
     <>

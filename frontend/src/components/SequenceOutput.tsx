@@ -3,7 +3,7 @@ import {Alert, Button, Checkbox, Input, InputNumber} from 'antd';
 import {Download, FileSpreadsheet} from 'lucide-react';
 import {TranslatedText, useI18n} from '../i18n';
 import {isBoardFilenameMismatch, sanitizeAreaPrefix} from '../planning';
-import type {PlanInfo, PlanProjection, TargetPlan} from '../types';
+import type {PlanExport, PlanInfo, PlanProjection, TargetPlan} from '../types';
 import {AcquisitionReview} from './AcquisitionReview';
 
 interface Props {
@@ -19,13 +19,14 @@ interface Props {
   change: (patch: Partial<TargetPlan>) => void;
   locateTarget: (index: number) => void;
   onSetBeam?: () => void;
-  downloadExport: (kind: 'csv' | 'mis' | 'py') => void;
+  downloadExport: (kind: PlanExport) => void;
 }
 
 export function SequenceOutput({info, draft, data, selected, outside, busy, canExportCsv, canExportMis,
   regionControls, change, locateTarget, onSetBeam, downloadExport}: Props) {
   const {t} = useI18n();
   const {raster} = draft;
+  const grid = draft.strategy !== 'single';
   const [prefixInput, setPrefixInput] = useState(draft.prefix);
   const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
     draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
@@ -90,7 +91,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
       </div>
 
       <div className="plan-section-card">
-        <h3 className="plan-card-title"><TranslatedText text={t.planning.generateTitle} /></h3>
+        <h3 className="plan-card-title"><TranslatedText text={grid ? t.planning[draft.strategy] : t.planning.generateTitle} /></h3>
         <div className="plan-field-row">
           <span><TranslatedText text={t.planning.areaPrefixLabel} /></span>
           <Input
@@ -107,6 +108,10 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           />
         </div>
 
+        {grid ? <>
+          {regionControls}
+          <Alert type="info" showIcon message={t.planning.gridNotice} />
+        </> : <>
         <div className="plan-field-row">
           <span><TranslatedText text={t.planning.squareSideLabel} /></span>
           <InputNumber<number>
@@ -187,6 +192,7 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
           <p className="plan-export-note"><TranslatedText text={t.planning.scriptHelp} /></p>
           <code className="sequence-command">uv run generate.py template.mis output.mis</code>
         </details>
+        </>}
       </div>
     </>
   );

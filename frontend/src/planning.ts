@@ -1,5 +1,5 @@
 import {errorText} from './api';
-import type {PlanPair, PlanPoint} from './types';
+import type {PlanExport, PlanPair, PlanPoint, TargetPlan} from './types';
 
 export const PLAN_CHUNK_BYTES = 16 * 1024 * 1024;
 export const PLAN_TEMPLATE_MAX_BYTES = 8 * 1024 * 1024;
@@ -68,8 +68,15 @@ export function sanitizeAreaPrefix(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
 }
 
-export function buildPlanExportFilename(misName: string, id: string, kind: 'mis' | 'csv' | 'py'): string {
+export function samplingSummary(strategy: TargetPlan['strategy'], diameter: number, enabled: number) {
+  if (strategy === 'single') return null;
+  const step = strategy === 'standard' ? diameter : diameter / 2;
+  return {step, span: Number((diameter + 2 * step).toPrecision(12)), total: enabled * 9};
+}
+
+export function buildPlanExportFilename(misName: string, id: string, kind: PlanExport): string {
   const stem = misName.replace(/\.[^.]+$/, '') || 'plan';
+  if (kind === 'samples') return `${stem}-${id.slice(0, 8)}-sampling_points.csv`;
   return `${stem}-${id.slice(0, 8)}-${kind === 'mis' ? 'draft' : kind === 'py' ? 'generate' : 'targets'}.${kind}`;
 }
 

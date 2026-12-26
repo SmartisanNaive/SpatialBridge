@@ -69,6 +69,38 @@ def test_planning_round_trip(tmp_path):
         subset = ET.fromstring(project('mis', targets=loaded['targets']).content)
         assert [a.get('Name') for a in subset.findall('Area')] == ['SB0017']
         assert 'SB0017' in project('csv', targets=loaded['targets']).text
+        assert loaded['strategy'] == 'single'
+        assert project('samples').status_code == 400
+        grid = dict(strategy='overlap', gridDiameter=20, targets=loaded['targets'])
+        assert client.put(base, json={**plan, **grid}).is_success
+        assert client.get(base).json()['plan']['strategy'] == 'overlap'
+        assert client.get('/api/plans').json()[0]['gridStep'] == 10
+        for kind in ('mis', 'py'):
+            assert project(kind, **grid).json()['detail'] == 'gridMisUnverified'
+        assert project('preview', strategy='unknown').status_code == 422
+        assert project('preview', strategy='standard', gridDiameter=0).status_code == 422
+        for strategy, step in [('standard', 20), ('overlap', 10)]:
+            grid['strategy'] = strategy
+            preview = project('preview', **grid).json()
+            assert preview['overlaps'] == [] and not preview['polygons']
+            assert preview['sampleOffsets']['stage'][0] == [-step, -step]
+            assert np.allclose(preview['sampleOffsets']['pre'][0], [-step / 2, step / 2])
+            assert np.allclose(preview['idealOffsets']['board'][0], [-(step + 10) / 2, (step + 10) / 2])
+            targets = list(csv.DictReader(io.StringIO(project('csv', **grid).content.decode('utf-8-sig'))))
+            assert len(targets) == 1 and targets[0]['point_count'] == '9'
+            spots = list(csv.DictReader(io.StringIO(project('samples', **grid).content.decode('utf-8-sig'))))
+            assert [row['point_id'] for row in spots] == [f'P{i:02d}' for i in range(1, 10)]
+            assert all(row['target'] == 'SB0017' and row['group'] == 'A' for row in spots)
+            assert [row['point_id'] for row in spots if row['is_center'] == 'True'] == ['P05']
+            assert all(spots[4][key] == value for key, value in targets[0].items())
+            assert float(spots[0]['stage_x_um']) == pytest.approx(-step)
+            assert float(spots[0]['board_y_px']) == pytest.approx(60 + step / 2)
+        assert project('preview', strategy='standard').json()['overlaps'] == [0, 1]
+        assert project('preview', strategy='overlap').json()['overlaps'] == []
+        edge = dict(strategy='standard', targets=[[12, 20], [76, 30]])
+        assert project('preview', **edge).json()['valid'] == [False, False]
+        for kind in ('csv', 'samples'):
+            assert project(kind, **edge).status_code == 400
         loaded['targets'][1]['enabled'] = False
         assert project('mis', targets=loaded['targets']).status_code == 400
         preview = project('preview').json()

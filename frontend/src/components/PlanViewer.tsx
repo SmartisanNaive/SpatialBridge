@@ -28,6 +28,8 @@ interface Props {
   hoveredTarget?: number;
   editingAnchorIndex?: number;
   focus?: PlanViewerFocus;
+  sampleOffsets?: PlanPoint[];
+  showSamples: boolean;
   footprint?: PlanPair;
   idealOffsets?: PlanPoint[];
   exportRegions?: PlanPoint[][];
@@ -173,6 +175,9 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
   }
 
   // Targets + footprints + export polygons with culling & label decluttering
+  const offsets: PlanPoint[] = props.sampleOffsets ?? [[0, 0]];
+  const reach = offsets.reduce((max, [x, y]) => Math.max(max, Math.abs(x), Math.abs(y)), 0)
+    + (props.footprint ? Math.max(...props.footprint.map((axis) => Math.hypot(...axis))) : 0);
   const declutterLabels = props.targets.length > 40;
   const labelGrid = declutterLabels ? new Set<string>() : null;
   const canPlaceLabel = (sx: number, sy: number) => {
@@ -192,7 +197,8 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
     const ideal = row.enabled ? props.idealOffsets : undefined;
     const region = row.enabled ? props.exportRegions?.[i] : undefined;
     const pointVisible = inBounds(p);
-    if (!pointVisible && !region?.some(inBounds) &&
+    if (!pointVisible && (p[0] + reach < minX || p[0] - reach > maxX || p[1] + reach < minY || p[1] - reach > maxY)
+        && !region?.some(inBounds) &&
         !ideal?.some(([dx, dy]) => inBounds([p[0] + dx, p[1] + dy]))) continue;
 
     const isSelected = i === props.selected;
@@ -212,19 +218,40 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
       ctx.setLineDash([]);
     }
 
-    if (row.enabled && props.footprint && pointVisible) {
-      const {x, y} = pixel(p);
-      const [[a, b], [c, d]] = props.footprint;
-      ctx.save();
-      ctx.beginPath();
-      ctx.transform(a * scale, c * scale, b * scale, d * scale, x, y);
-      ctx.arc(0, 0, 1, 0, Math.PI * 2);
-      ctx.restore();
-      ctx.fillStyle = isOut ? 'rgba(255, 110, 96, 0.24)' : 'rgba(255, 114, 140, 0.28)';
-      ctx.fill();
-      ctx.strokeStyle = isOut ? 'rgba(255, 130, 118, 0.8)' : 'rgba(255, 172, 192, 0.72)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+    if (row.enabled && props.footprint) {
+      for (const [dx, dy] of offsets) {
+        const {x, y} = pixel([p[0] + dx, p[1] + dy]);
+        const [[a, b], [c, d]] = props.footprint;
+        ctx.save();
+        ctx.beginPath();
+        ctx.transform(a * scale, c * scale, b * scale, d * scale, x, y);
+        ctx.arc(0, 0, 1, 0, Math.PI * 2);
+        ctx.restore();
+        ctx.fillStyle = isOut ? 'rgba(255, 110, 96, 0.24)' : 'rgba(255, 114, 140, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = isOut ? 'rgba(255, 130, 118, 0.8)' : 'rgba(255, 172, 192, 0.72)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    if (row.enabled && props.sampleOffsets && props.showSamples) {
+      const spacing = Math.min(...[1, 3].map((index) => Math.hypot(...offsets[index]))) * scale;
+      for (const [index, [dx, dy]] of offsets.entries()) {
+        if (index === 4) continue; // P05 uses the existing target marker.
+        const {x, y} = pixel([p[0] + dx, p[1] + dy]);
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = '#102320';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#ffefab';
+        ctx.fill();
+        if ((isSelected || isHovered) && spacing > 46) {
+          const label = `P0${index + 1}`;
+          ctx.strokeText(label, x + 5, y - 4);
+          ctx.fillText(label, x + 5, y - 4);
+        }
+      }
     }
 
     if (pointVisible) {
@@ -400,6 +427,8 @@ const PlanViewer = forwardRef<PlanViewerHandle, Props>(function PlanViewer(props
     props.selected,
     props.hoveredTarget,
     props.editingAnchorIndex,
+    props.sampleOffsets,
+    props.showSamples,
     props.footprint,
     props.idealOffsets,
     props.exportRegions,

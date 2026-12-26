@@ -5,6 +5,7 @@ import {
   PLAN_MAX_TARGETS,
   PLAN_TEMPLATE_MAX_BYTES,
   buildPlanExportFilename,
+  samplingSummary,
   computeAffineResiduals,
   findNearestPointIndex,
   fitAffineMatrix,
@@ -117,7 +118,7 @@ test('planError localizes known backend codes in both Chinese and English', () =
 test('undo restores targets without reusing IDs or losing calibration changes', () => {
   const state: TargetHistory = {past: [], future: [], plan: {
     targets: [], nextId: 1, pairs: [], raster: null, prefix: 'SB', confirmed: true,
-    side: null, diameter: null, append: false,
+    strategy: 'single', gridDiameter: 20, side: null, diameter: null, append: false,
   }};
   const added = editPlan(state, {targets: newTargets([[1, 2], [3, 4]], 1, 'A'), nextId: 3});
   const undo = editPlan(editPlan(added, {pairs: []}), 'undo');
@@ -128,4 +129,13 @@ test('undo restores targets without reusing IDs or losing calibration changes', 
   const replaced = editPlan(undo, {targets: newTargets([[5, 6]], undo.plan.nextId, 'B'), nextId: 4});
   assert.equal(editPlan(replaced, 'redo').plan.targets[0].id, 3);
   assert.equal(findNearestPointIndex([[1, 2], [1, 2]], [1, 2], 10, (i) => i === 0), 0);
+});
+
+
+test('grid summaries track enabled targets and preserve a separate spot CSV', () => {
+  assert.equal(samplingSummary('single', 20, 2), null);
+  assert.deepEqual(samplingSummary('standard', 20, 2), {step: 20, span: 60, total: 18});
+  assert.deepEqual(samplingSummary('overlap', 20, 1), {step: 10, span: 40, total: 9});
+  assert.deepEqual(samplingSummary('overlap', 15, 0), {step: 7.5, span: 30, total: 0});
+  assert.equal(buildPlanExportFilename('plate.mis', '123456789', 'samples'), 'plate-12345678-sampling_points.csv');
 });

@@ -40,6 +40,7 @@ const PlanningEditor = lazy(() => import('./PlanningEditor'));
 type Session = {id: string; info: PlanInfo; plan?: TargetPlan | null};
 type HistoryItem = {
   id: string; name: string; count: number; pairs: number; modified: number;
+  strategy: TargetPlan['strategy'] | null; gridStep: number | null;
   template: string | null; raster: [number, number] | null;
 };
 
@@ -608,7 +609,8 @@ export default function Planner({planId, onSelectPlan, onHome}: PlannerProps) {
                         <div className="lens-project-specs">
                           <span><TranslatedText text={t.planning.enabledCount} /> {item.count}</span>
                           <span><TranslatedText text={t.planning.landmarks} /> {item.pairs}</span>
-                          {item.raster && <span>{item.raster.join(' × ')} µm</span>}
+                          {item.gridStep && item.strategy ? <span>{t.planning[item.strategy]} · {item.gridStep} µm</span>
+                            : item.raster && <span>{item.raster.join(' × ')} µm</span>}
                           <span>{new Date(item.modified * 1000).toLocaleString(language)}</span>
                           {item.template && <span title={item.template}>{item.template}</span>}
                         </div>

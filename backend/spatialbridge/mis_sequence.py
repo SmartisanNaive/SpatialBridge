@@ -37,7 +37,7 @@ def inside(points: np.ndarray, size: list[int]) -> np.ndarray:
     return ((points >= 0) & (points < size)).all(axis=-1)
 
 
-def overlapping_spots(stage: np.ndarray, enabled: np.ndarray, diameter: float) -> list[int]:
+def overlapping_spots(stage: np.ndarray, enabled: np.ndarray, diameter: float, group_size: int = 1) -> list[int]:
     """Find targets with a nearer neighbour than the beam diameter, in stage units."""
     buckets = {}
     conflicts = set()
@@ -49,9 +49,10 @@ def overlapping_spots(stage: np.ndarray, enabled: np.ndarray, diameter: float) -
         neighbours = [buckets.get((cx + dx, cy + dy), ())
                       for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
         for i in indices:
-            if any(i != j and math.dist(stage[j], stage[i]) < diameter - 1e-9
+            if any(i // group_size != j // group_size and
+                   math.dist(stage[j], stage[i]) < diameter - 1e-9
                    for bucket in neighbours for j in bucket):
-                conflicts.add(i)
+                conflicts.add(i // group_size)
     return sorted(conflicts)
 
 
@@ -113,7 +114,8 @@ class Template:
 
     def project(self, pairs: list, targets: list, pre: list[int], board: list[int],
                 side: float | None, diameter: float | None,
-                raster: tuple[int, int] | None = None, enabled: list[bool] | None = None) -> dict:
+                raster: tuple[int, int] | None = None, enabled: list[bool] | None = None,
+                *, grid_step: float | None = None) -> dict:
         if not inside(self.teach, board).all():
             raise ValueError('bounds')
         optical, points, pixels = project_pixels(pairs, targets, pre, board)
@@ -123,10 +125,31 @@ class Template:
                       board=pixels.tolist(), stage=stage.tolist(), valid=inside(pixels, board).tolist(),
                       polygons=[], regionsValid=False, footprints=None)
         if diameter:
-            result['overlaps'] = overlapping_spots(stage, active, diameter)
             # A circular physical footprint becomes an ellipse under an affine map.
             result['footprints'] = [(np.linalg.inv(m[:2, :2]) * (diameter / 2)).tolist()
                                     for m in (self.stage @ optical, self.stage)]
+            if grid_step is not None:
+                # Shared affine offsets keep the preview independent of the target count.
+                offsets = np.array([(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)]) * grid_step
+                samples = stage[:, None] + offsets
+                result['overlaps'] = overlapping_spots(samples.reshape(-1, 2), np.repeat(active, 9), diameter, 9)
+                result['sampleOffsets'] = {'stage': offsets.tolist()}
+                result['idealOffsets'] = {}
+                half = grid_step + diameter / 2
+                corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half
+                valid = np.ones(len(points), dtype=bool)
+                for role, centers, size_px, matrix in (('pre', points, pre, self.stage @ optical),
+                                                       ('board', pixels, board, self.stage)):
+                    inverse = np.linalg.inv(matrix[:2, :2])
+                    delta = offsets @ inverse.T
+                    result['sampleOffsets'][role] = delta.tolist()
+                    result['idealOffsets'][role] = (corners @ inverse.T).tolist()
+                    # Exact axis-aligned extents of the transformed circular spots.
+                    extent = np.abs(delta).max(axis=0) + np.linalg.norm(inverse, axis=1) * diameter / 2
+                    valid &= inside(centers - extent, size_px) & inside(centers + extent, size_px)
+                result['valid'] = valid.tolist()
+                return result
+            result['overlaps'] = overlapping_spots(stage, active, diameter)
         # Default to one raster interval per axis, in stage coordinates.
         size = (side, side) if side is not None else raster
         if size and active.any():
