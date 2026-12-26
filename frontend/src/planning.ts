@@ -1,5 +1,5 @@
 import {errorText} from './api';
-import type {PlanExport, PlanPair, PlanPoint, TargetPlan} from './types';
+import type {AcquisitionTarget, PlanExport, PlanPair, PlanPoint, TargetPlan} from './types';
 
 export const PLAN_CHUNK_BYTES = 16 * 1024 * 1024;
 export const PLAN_TEMPLATE_MAX_BYTES = 8 * 1024 * 1024;
@@ -77,6 +77,15 @@ export function samplingSummary(strategy: TargetPlan['strategy'], diameter: numb
 export function gridAreaSize(step: number, custom: PlanPoint | null): PlanPoint {
   const side = Number((3 * step).toPrecision(12));
   return custom ?? [side, side];
+}
+
+export function resolveExportReviewIndex(targets: Pick<AcquisitionTarget, 'enabled'>[], selected: number): number {
+  if (targets[selected]?.enabled) return selected;
+  return targets.findIndex((row) => row.enabled);
+}
+
+export function validPositiveRange(value: number | null, min: number, max: number): value is number {
+  return value !== null && Number.isFinite(value) && value >= min && value <= max;
 }
 
 export function buildPlanExportFilename(misName: string, id: string, kind: PlanExport): string {

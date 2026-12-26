@@ -468,6 +468,8 @@ export const zh: Translations = {
     gridBounds: '光斑超出显微图或板图',
     gridNotice: '实验性 MIS：每个细胞生成一个 Area。面积估算不保证得到九点，请在 flexImaging 中复核点数、间距和中心。',
     gridFraction: 'MIS 导出仅支持整数 µm 步长，请调整光斑直径。',
+    gridFractionHint: '当前步长为小数 µm，仅可导出 CSV；如需生成 .mis，请调整光斑直径使步长为整数。',
+    gridLowSpots: '估算点数不足 9 点 (< 8.5)',
     gridCustom: '自定义 MIS 区域宽高',
     gridSize: 'MIS 宽 × 高 (µm)',
     roundedSize: '取整后平均边长',

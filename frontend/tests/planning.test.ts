@@ -7,6 +7,8 @@ import {
   buildPlanExportFilename,
   samplingSummary,
   gridAreaSize,
+  resolveExportReviewIndex,
+  validPositiveRange,
   computeAffineResiduals,
   findNearestPointIndex,
   fitAffineMatrix,
@@ -142,4 +144,12 @@ test('grid summaries track enabled targets and preserve a separate spot CSV', ()
   assert.deepEqual(samplingSummary('overlap', 20, 1), {step: 10, span: 40, total: 9});
   assert.deepEqual(samplingSummary('overlap', 15, 0), {step: 7.5, span: 30, total: 0});
   assert.equal(buildPlanExportFilename('plate.mis', '123456789', 'samples'), 'plate-12345678-sampling_points.csv');
+  assert.equal(resolveExportReviewIndex([{enabled: false}, {enabled: true}], -1), 1);
+  assert.equal(resolveExportReviewIndex([{enabled: false}, {enabled: true}], 0), 1);
+  assert.equal(resolveExportReviewIndex([{enabled: true}, {enabled: true}], 1), 1);
+  assert.equal(resolveExportReviewIndex([{enabled: false}], 0), -1);
+  assert.equal(validPositiveRange(null, 0.01, 100000), false);
+  assert.equal(validPositiveRange(0, 0.01, 100000), false);
+  assert.equal(validPositiveRange(0.01, 0.01, 100000), true);
+  assert.equal(validPositiveRange(12.5, 0.01, 100000), true);
 });

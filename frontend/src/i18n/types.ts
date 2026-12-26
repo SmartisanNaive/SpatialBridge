@@ -581,6 +581,8 @@ export interface Translations {
     gridBounds: string;
     gridNotice: string;
     gridFraction: string;
+    gridFractionHint: string;
+    gridLowSpots: string;
     gridCustom: string;
     gridSize: string;
     roundedSize: string;

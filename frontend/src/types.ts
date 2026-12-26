@@ -286,6 +286,7 @@ export interface TargetPlan {
 }
 export interface PlanProjection {
   clippedGrids?: number[];
+  lowSpotGrids?: number[];
   regionStats?: {dimensions: PlanPoint[]; centerShift: number[]; areaError: number[]; estimatedSpots: number[]};
   coverageOffsets?: {pre: PlanPoint[]; board: PlanPoint[]};
   sampleOffsets?: {pre: PlanPoint[]; board: PlanPoint[]; stage: PlanPoint[]};

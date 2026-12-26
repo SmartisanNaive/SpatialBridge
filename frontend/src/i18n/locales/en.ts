@@ -468,6 +468,8 @@ export const en: Translations = {
     gridBounds: 'Spots outside microscopy or plate image',
     gridNotice: 'Experimental MIS: one Area per cell. Area estimates do not guarantee nine spots. Verify count, spacing and center in flexImaging.',
     gridFraction: 'MIS export requires whole µm steps. Adjust the beam diameter.',
+    gridFractionHint: 'Fractional step allows CSV export only. Adjust beam diameter for whole µm steps to export .mis.',
+    gridLowSpots: 'Estimated spots below 9 (< 8.5)',
     gridCustom: 'Custom MIS dimensions',
     gridSize: 'MIS W × H (µm)',
     roundedSize: 'Rounded mean sides',

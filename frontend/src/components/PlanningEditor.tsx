@@ -68,6 +68,8 @@ import {
   buildPlanExportFilename,
   samplingSummary,
   gridAreaSize,
+  resolveExportReviewIndex,
+  validPositiveRange,
   computeAffineResiduals,
   findNearestPointIndex,
   formatPoint,
@@ -171,6 +173,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const [hoveredTarget, setHoveredTarget] = useState(-1);
   const [targetPage, setTargetPage] = useState(0);
   const focusSeqRef = useRef(0);
+  const pendingExportFocusRef = useRef(false);
   const [focusPair, setFocusPair] = useState<{pre?: PlanViewerFocus; board?: PlanViewerFocus}>({});
 
   const [batch, setBatch] = useState('');
@@ -196,10 +199,19 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
   const count = useMemo(() => records.filter((row) => row.enabled).length, [records]);
   const grid = samplingSummary(draft.strategy, draft.gridDiameter, count);
   const diameter = grid ? draft.gridDiameter : draft.diameter;
+  const [gridDiameterDraft, setGridDiameterDraft] = useState<number | null>(draft.gridDiameter);
+  useEffect(() => {
+    setGridDiameterDraft(draft.gridDiameter);
+  }, [draft.gridDiameter]);
   const data = preview?.input === draft ? preview.data : undefined;
   const dirty = saved !== draft;
   const outside = useMemo(() => records.flatMap((row, i) => row.enabled && data?.valid[i] === false ? [i] : []), [records, data]);
-  const warnings = useMemo(() => new Set([...(data?.invalidRegions ?? []), ...(data?.clippedGrids ?? []), ...(data?.overlaps ?? [])]), [data]);
+  const warnings = useMemo(() => new Set([
+    ...(data?.invalidRegions ?? []),
+    ...(data?.clippedGrids ?? []),
+    ...(data?.lowSpotGrids ?? []),
+    ...(data?.overlaps ?? []),
+  ]), [data]);
   const canExportCsv = Boolean(info.names.mis && data && count && !outside.length);
   const affineStats = useMemo(() => computeAffineResiduals(pairs), [pairs]);
   const showOverlay = overlayOpen && affineStats.valid && activeTab !== 'export';
@@ -228,11 +240,37 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
     setActiveTab(tab);
     updateCursorText(tab === 'export' ? 'board' : 'pre', null);
     setHoveredTarget(-1);
-    setFocusPair({});
     setExpanded(false);
-    if (tab === 'export') setOverlayOpen(false);
+    if (tab === 'export') {
+      setOverlayOpen(false);
+      const reviewIdx = resolveExportReviewIndex(records, selected);
+      if (reviewIdx >= 0) {
+        setSelected(reviewIdx);
+        setTargetPage(Math.floor(reviewIdx / TARGET_PAGE_SIZE));
+        const boardPt = data?.valid[reviewIdx] ? data.board[reviewIdx] : undefined;
+        pendingExportFocusRef.current = !boardPt;
+        setFocusPair(boardPt ? {board: {point: [...boardPt], seq: ++focusSeqRef.current}} : {});
+      } else {
+        pendingExportFocusRef.current = false;
+        setFocusPair({});
+      }
+    } else {
+      pendingExportFocusRef.current = false;
+      setFocusPair({});
+    }
     switchMode(tab === 'targets' && !records.length ? 'targets' : 'browse');
   };
+
+  useEffect(() => {
+    if (activeTab !== 'export' || !pendingExportFocusRef.current || !data) return;
+    const reviewIdx = resolveExportReviewIndex(records, selected);
+    if (reviewIdx >= 0 && data.valid[reviewIdx]) {
+      pendingExportFocusRef.current = false;
+      setSelected(reviewIdx);
+      setTargetPage(Math.floor(reviewIdx / TARGET_PAGE_SIZE));
+      setFocusPair({board: {point: [...data.board[reviewIdx]], seq: ++focusSeqRef.current}});
+    }
+  }, [activeTab, data, records, selected]);
 
   const undoRedo = useCallback((action: 'undo' | 'redo') => {
     if (busy || activeTab !== 'targets') return;
@@ -691,27 +729,20 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
 
   const layerTab = activeTab === 'export' ? 'export' : 'targets';
   const {ideal, exported} = layers[layerTab];
+  const showMisLayers = !grid || activeTab === 'export';
   const changeLayer = (key: 'ideal' | 'exported', checked: boolean) => {
     setLayers((prev) => ({...prev, [layerTab]: {...prev[layerTab], [key]: checked}}));
   };
   const idealSize = grid ? gridAreaSize(grid.step, draft.gridArea) : draft.side === null ? raster : [draft.side, draft.side];
-  const regionControls = info.names.mis && <>
-      {grid && (
-        <>
-          <div className="plan-kv-grid">
-            <span>{t.planning.gridStep}</span><code>{grid.step} µm</code>
-            <span>{t.planning.gridOverlap}</span><code>{draft.strategy === 'standard' ? 0 : 50}%</code>
-            <span>{t.planning.gridSpan}</span><code>{grid.span} × {grid.span} µm</code>
-            <span>{t.planning.plannedPoints}</span><code>{count} × 9 = {grid.total}</code>
-          </div>
-          <div className="plan-layers">
-            <Checkbox checked={showSamples} onChange={(e) => setShowSamples(e.target.checked)}>{t.planning.plannedPoints}</Checkbox>
-            <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
-            <Checkbox checked={showCoverage} onChange={(e) => setShowCoverage(e.target.checked)}>{t.planning.gridSpan}</Checkbox>
-          </div>
-          <p className="plan-export-note">{t.planning.gridHint}</p>
-        </>
-      )}
+  const gridLayerToggles = grid && (
+    <div className="plan-layers" aria-label={t.planning.layers}>
+      <Checkbox checked={showSamples} onChange={(e) => setShowSamples(e.target.checked)}>{t.planning.plannedPoints}</Checkbox>
+      <Checkbox checked={showBeam} onChange={(e) => setShowBeam(e.target.checked)}>{t.planning.spotLayer}</Checkbox>
+      <Checkbox checked={showCoverage} onChange={(e) => setShowCoverage(e.target.checked)}>{t.planning.gridSpan}</Checkbox>
+    </div>
+  );
+  const misLayerToggles = (
+    <>
       <div className="plan-layers" aria-label={t.planning.layers}>
         <Checkbox checked={ideal} onChange={(e) => changeLayer('ideal', e.target.checked)}>
           <TranslatedText text={t.planning.legendIdealArea} />{idealSize && ` · ${idealSize[0]} × ${idealSize[1]} µm`}
@@ -721,7 +752,26 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
         </Checkbox>
       </div>
       <p className="plan-export-note"><TranslatedText text={idealSize ? t.planning.regionRounding : t.planning.noStep} /></p>
-    </>;
+    </>
+  );
+  const gridSummaryControls = grid && (
+    <>
+      <div className="plan-kv-grid">
+        <span>{t.planning.gridStep}</span><code>{grid.step} µm</code>
+        <span>{t.planning.gridOverlap}</span><code>{draft.strategy === 'standard' ? 0 : 50}%</code>
+        <span>{t.planning.gridSpan}</span><code>{grid.span} × {grid.span} µm</code>
+        <span>{t.planning.plannedPoints}</span><code>{count} × 9 = {grid.total}</code>
+      </div>
+      {gridLayerToggles}
+      <p className="plan-export-note">{t.planning.gridHint}</p>
+    </>
+  );
+  const exportRegionControls = info.names.mis && (
+    <>
+      {gridLayerToggles}
+      {(!grid || validRaster) && misLayerToggles}
+    </>
+  );
 
   const stepTabs = (
     <div className="plan-steps" role="tablist" aria-label={t.planning.tagline} onKeyDown={handleTabListKeyDown}>
@@ -985,8 +1035,8 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       showSamples={showSamples}
                       footprint={showBeam && diameter ? data?.footprints?.[isBoard ? 1 : 0] : undefined}
                       coverageOffsets={showCoverage ? data?.coverageOffsets?.[role] : undefined}
-                      idealOffsets={ideal ? data?.idealOffsets?.[role] : undefined}
-                      exportRegions={exported ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
+                      idealOffsets={showMisLayers && ideal ? data?.idealOffsets?.[role] : undefined}
+                      exportRegions={showMisLayers && exported ? (isBoard ? data?.polygons : data?.prePolygons) : undefined}
                       originals={isBoard && ((activeTab !== 'export' && originals) || draft.append) ? info.outlines : undefined}
                       selected={selected}
                       hoveredTarget={hoveredTarget}
@@ -1023,13 +1073,19 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
               {(targets.length > 0 || activeTab !== 'register') && (
                 <span><i className="legend-swatch swatch-target" /><TranslatedText text={t.planning.legendTarget} /></span>
               )}
+              {grid && showSamples && targets.length > 0 && (
+                <span><i className="legend-swatch swatch-sample" />{t.planning.plannedPoints}</span>
+              )}
+              {info.names.mis && diameter && showBeam && (targets.length > 0 || activeTab !== 'register') && (
+                <span><i className="legend-swatch swatch-spot" />{t.planning.spotLayer}</span>
+              )}
               {grid && showCoverage && (
                 <span><i className="legend-swatch swatch-coverage" />{t.planning.gridSpan}</span>
               )}
-              {info.names.mis && ideal && (
+              {showMisLayers && info.names.mis && ideal && (
                 <span><i className="legend-swatch swatch-ideal" /><TranslatedText text={t.planning.legendIdealArea} /></span>
               )}
-              {info.names.mis && exported && (
+              {showMisLayers && info.names.mis && exported && (
                 <span><i className="legend-swatch swatch-export" /><TranslatedText text={t.planning.legendExportArea} /></span>
               )}
               {info.areaCount > 0 && rolesToRender.includes('board') && ((activeTab !== 'export' && originals) || draft.append) && (
@@ -1262,7 +1318,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                   </div>
                   <div className="plan-field-row">
                     <span>{t.planning.samplingMode}</span>
-                    <Select<TargetPlan['strategy']> size="small" style={{width: 148}} aria-label={t.planning.samplingMode}
+                    <Select<TargetPlan['strategy']> size="small" aria-label={t.planning.samplingMode}
                       disabled={busy || !info.names.mis} value={draft.strategy}
                       options={(['single', 'standard', 'overlap'] as const).map((value) => ({value, label: t.planning[value]}))}
                       onChange={(strategy) => change({strategy, gridArea: null})} />
@@ -1275,21 +1331,56 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                       max={100000}
                       placeholder="µm"
                       disabled={busy || !info.names.mis}
-                      value={diameter}
-                      onChange={(value) => change(grid ? {gridDiameter: value ?? 20} : {diameter: value})}
+                      value={grid ? gridDiameterDraft : draft.diameter}
+                      onBlur={() => {
+                        if (grid) setGridDiameterDraft(draft.gridDiameter);
+                      }}
+                      onChange={(value) => {
+                        if (!grid) {
+                          change({diameter: value});
+                          return;
+                        }
+                        setGridDiameterDraft(value);
+                        if (validPositiveRange(value, 0.01, 100000)) {
+                          change({gridDiameter: value});
+                        }
+                      }}
                     />
                   </div>
+                  {grid && !validRaster && (
+                    <Alert type="info" showIcon message={t.planning.gridFractionHint} />
+                  )}
                   <hr className="plan-divider" />
                   <div className="plan-layers" aria-label={t.planning.layers}>
                     <Checkbox checked={showAnchors} onChange={(e) => setShowAnchors(e.target.checked)}><TranslatedText text={t.planning.legendLandmark} /></Checkbox>
                     {!grid && <Checkbox disabled={!info.names.mis || !draft.diameter} checked={Boolean(draft.diameter) && showBeam}
                       onChange={(e) => setShowBeam(e.target.checked)}><TranslatedText text={t.planning.spotLayer} /></Checkbox>}
                   </div>
-                  {regionControls}
+                  {info.names.mis && (grid ? gridSummaryControls : misLayerToggles)}
                 </div>
-                {data && data.overlaps.length > 0 && <Alert type="warning" showIcon message={<><TranslatedText text={grid ? t.planning.gridConflicts : t.planning.beamConflicts} /> · {data.overlaps.length}</>} />}
+                {data && data.overlaps.length > 0 && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message={<><TranslatedText text={grid ? t.planning.gridConflicts : t.planning.beamConflicts} /> · {data.overlaps.length}</>}
+                    action={
+                      <Button size="small" onClick={() => locateTarget(data.overlaps[(data.overlaps.indexOf(selected) + 1) % data.overlaps.length])}>
+                        <TranslatedText text={t.planning.locateTarget} /> →
+                      </Button>
+                    }
+                  />
+                )}
                 {outside.length > 0 && (
-                  <Alert type="error" showIcon message={<TranslatedText text={grid ? t.planning.gridBounds : t.planning.targetsOutOfBounds} />} />
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={<><TranslatedText text={grid ? t.planning.gridBounds : t.planning.targetsOutOfBounds} /> · {outside.length}</>}
+                    action={
+                      <Button size="small" danger onClick={() => locateTarget(outside[(outside.indexOf(selected) + 1) % outside.length])}>
+                        <TranslatedText text={t.planning.locateTarget} /> →
+                      </Button>
+                    }
+                  />
                 )}
 
                 <div className="plan-section-card plan-collapse-card">
@@ -1511,7 +1602,7 @@ export default function PlanningEditor({id, info, plan, onTemplate, onSaved, onE
                 <div className="plan-tab-pane">
                   <SequenceOutput info={info} draft={draft} data={data} selected={selected} outside={outside}
                     locateTarget={locateTarget} onSetBeam={() => goTo('targets')} busy={busy} change={change} downloadExport={downloadExport}
-                    regionControls={regionControls} canExportCsv={canExportCsv} canExportMis={canExportMis} />
+                    regionControls={exportRegionControls} canExportCsv={canExportCsv} canExportMis={canExportMis} />
                 </div>
               ) : <TemplateUpload busy={busy} onFile={attachTemplate} />
             )}

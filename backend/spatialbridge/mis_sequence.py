@@ -191,12 +191,14 @@ class Template:
                 margin = np.abs(sides[:, :, 0] * vertices[:, :, 1] - sides[:, :, 1] * vertices[:, :, 0])
                 required = grid_step * np.abs(sides).sum(axis=2)
                 clipped = (margin <= required + 1e-9).any(axis=1)
+                estimated = area / grid_step**2
                 result['clippedGrids'] = np.flatnonzero(active & valid & clipped).tolist()
+                result['lowSpotGrids'] = np.flatnonzero(active & valid & (estimated < 8.5 - 1e-9)).tolist()
                 result['regionStats'] = dict(
                     dimensions=((lengths[:, :2] + lengths[:, 2:]) / 2).tolist(),
                     centerShift=np.linalg.norm(vertices.mean(axis=1), axis=1).tolist(),
                     areaError=((area / (size[0] * size[1]) - 1) * 100).tolist(),
-                    estimatedSpots=(area / grid_step**2).tolist(),
+                    estimatedSpots=estimated.tolist(),
                 )
             result['invalidRegions'] = np.flatnonzero(active & ~valid).tolist()
             result['regionsValid'] = not result['invalidRegions']

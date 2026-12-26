@@ -2,7 +2,7 @@ import {type ReactNode, useEffect, useMemo, useState} from 'react';
 import {Alert, Button, Checkbox, Input, InputNumber} from 'antd';
 import {Download, FileSpreadsheet} from 'lucide-react';
 import {TranslatedText, useI18n} from '../i18n';
-import {gridAreaSize, isBoardFilenameMismatch, samplingSummary, sanitizeAreaPrefix} from '../planning';
+import {gridAreaSize, isBoardFilenameMismatch, samplingSummary, sanitizeAreaPrefix, validPositiveRange} from '../planning';
 import type {PlanExport, PlanInfo, PlanProjection, TargetPlan} from '../types';
 import {AcquisitionReview} from './AcquisitionReview';
 
@@ -28,7 +28,12 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
   const {raster} = draft;
   const grid = samplingSummary(draft.strategy, draft.gridDiameter, 1);
   const area = grid && gridAreaSize(grid.step, draft.gridArea);
+  const validGridStep = Boolean(grid && Number.isInteger(grid.step));
   const [prefixInput, setPrefixInput] = useState(draft.prefix);
+  const [gridDiameterDraft, setGridDiameterDraft] = useState<number | null>(draft.gridDiameter);
+  const [gridAreaDraft, setGridAreaDraft] = useState<[number | null, number | null]>(() =>
+    area ? [area[0], area[1]] : [60, 60],
+  );
   const [rasterDraft, setRasterDraft] = useState<[number | null, number | null]>(() =>
     draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null],
   );
@@ -36,6 +41,14 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
   useEffect(() => {
     setPrefixInput(draft.prefix);
   }, [draft.prefix]);
+
+  useEffect(() => {
+    setGridDiameterDraft(draft.gridDiameter);
+  }, [draft.gridDiameter]);
+
+  useEffect(() => {
+    if (area) setGridAreaDraft([area[0], area[1]]);
+  }, [area?.[0], area?.[1]]);
 
   useEffect(() => {
     setRasterDraft(draft.raster ? [draft.raster[0], draft.raster[1]] : [null, null]);
@@ -118,25 +131,55 @@ export function SequenceOutput({info, draft, data, selected, outside, busy, canE
         {grid && area ? (
           <>
             <Alert type="warning" showIcon message={t.planning.gridNotice} />
+            {!validGridStep && (
+              <>
+                <Alert type="warning" showIcon message={t.planning.gridFraction} />
+                <div className="plan-field-row">
+                  <span><TranslatedText text={t.planning.beamDiameterLabel} /></span>
+                  <InputNumber<number>
+                    size="small"
+                    min={0.01}
+                    max={100000}
+                    placeholder="µm"
+                    disabled={busy}
+                    value={gridDiameterDraft}
+                    onBlur={() => setGridDiameterDraft(draft.gridDiameter)}
+                    onChange={(value) => {
+                      setGridDiameterDraft(value);
+                      if (validPositiveRange(value, 0.01, 100000)) change({gridDiameter: value});
+                    }}
+                  />
+                </div>
+              </>
+            )}
             <div className="plan-field-row">
               <span>Raster (µm)</span><code>{grid.step} × {grid.step}</code>
             </div>
-            <Checkbox checked={Boolean(draft.gridArea)} disabled={busy}
-              onChange={(e) => change({gridArea: e.target.checked ? area : null})}>
-              {t.planning.gridCustom}
-            </Checkbox>
-            <div className="plan-field-row">
-              <span>{t.planning.gridSize}</span>
-              <div className="plan-raster-inputs">
-                {([0, 1] as const).map((axis) => (
-                  <InputNumber<number> key={axis} size="small" aria-label={`MIS ${axis ? 'Y' : 'X'}`}
-                    min={0.01} max={300000} disabled={busy || !draft.gridArea} value={area[axis]}
-                    onChange={(value) => {
-                      if (value !== null) change({gridArea: axis ? [area[0], value] : [value, area[1]]});
-                    }} />
-                ))}
-              </div>
-            </div>
+            {validGridStep && (
+              <>
+                <Checkbox checked={Boolean(draft.gridArea)} disabled={busy}
+                  onChange={(e) => change({gridArea: e.target.checked ? area : null})}>
+                  {t.planning.gridCustom}
+                </Checkbox>
+                <div className="plan-field-row">
+                  <span>{t.planning.gridSize}</span>
+                  <div className="plan-raster-inputs">
+                    {([0, 1] as const).map((axis) => (
+                      <InputNumber<number> key={axis} size="small" aria-label={`MIS ${axis ? 'Y' : 'X'}`}
+                        min={0.01} max={300000} disabled={busy || !draft.gridArea} value={gridAreaDraft[axis]}
+                        onBlur={() => setGridAreaDraft([area[0], area[1]])}
+                        onChange={(value) => {
+                          const next: [number | null, number | null] = axis ? [gridAreaDraft[0], value] : [value, gridAreaDraft[1]];
+                          setGridAreaDraft(next);
+                          if (validPositiveRange(next[0], 0.01, 300000) && validPositiveRange(next[1], 0.01, 300000)) {
+                            change({gridArea: [next[0], next[1]]});
+                          }
+                        }} />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </>
         ) : (
           <>

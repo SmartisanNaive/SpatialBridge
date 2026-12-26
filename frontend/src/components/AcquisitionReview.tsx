@@ -1,6 +1,6 @@
 import {Button, Spin} from 'antd';
 import {TranslatedText, useI18n} from '../i18n';
-import {formatPoint} from '../planning';
+import {formatPoint, resolveExportReviewIndex} from '../planning';
 import type {PlanProjection, TargetPlan} from '../types';
 
 interface Props {
@@ -14,16 +14,15 @@ interface Props {
 
 export function AcquisitionReview({plan, data, outside, selected, locate, onSetBeam}: Props) {
   const {t: {planning: text}} = useI18n();
-  const target = plan.targets[selected];
   const count = plan.targets.filter((row) => row.enabled).length;
   const grid = plan.strategy !== 'single';
   const stats = data?.regionStats;
-  const reviewIndex = target?.enabled ? selected : plan.targets.findIndex((row) => row.enabled);
+  const reviewIndex = resolveExportReviewIndex(plan.targets, selected);
   const review = plan.targets[reviewIndex];
   const checks = [
     {label: grid ? text.gridBounds : text.outside, indices: outside},
     {label: text.invalidCount, indices: data?.invalidRegions},
-    ...(grid ? [{label: text.gridSmall, indices: data?.clippedGrids}] : []),
+    ...(grid ? [{label: text.gridSmall, indices: data?.clippedGrids}, {label: text.gridLowSpots, indices: data?.lowSpotGrids}] : []),
     {label: grid ? text.gridConflicts : text.beamConflicts, indices: grid || plan.diameter ? data?.overlaps : undefined, hint: !grid && !plan.diameter ? text.noBeam : undefined},
   ];
   return (
@@ -57,8 +56,14 @@ export function AcquisitionReview({plan, data, outside, selected, locate, onSetB
             {stats && <>
               <span>{text.roundedSize}</span><code>{stats.dimensions[reviewIndex].map((n) => n.toFixed(2)).join(' × ')} µm</code>
               <span>{text.centerShift}</span><code>{stats.centerShift[reviewIndex].toFixed(2)} µm</code>
-              <span>{text.areaError}</span><code>{stats.areaError[reviewIndex].toFixed(2)}%</code>
-              <span>{text.estimatedSpots}</span><code>≈ {stats.estimatedSpots[reviewIndex].toFixed(2)}</code>
+              <span>{text.areaError}</span>
+              <code className={Math.abs(stats.areaError[reviewIndex]) >= 10 ? 'is-warn' : undefined}>
+                {stats.areaError[reviewIndex].toFixed(2)}%
+              </code>
+              <span>{text.estimatedSpots}</span>
+              <code className={stats.estimatedSpots[reviewIndex] < 8.5 - 1e-9 ? 'is-warn' : undefined}>
+                ≈ {stats.estimatedSpots[reviewIndex].toFixed(2)}
+              </code>
             </>}
           </div>
         </>

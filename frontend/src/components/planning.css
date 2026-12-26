@@ -566,6 +566,8 @@
 }
 
 .swatch-coverage { border: 1.5px dashed #68e1ed; }
+.swatch-spot { background: rgba(255, 114, 140, 0.36); border: 1.5px solid rgba(255, 172, 192, 0.85); }
+.swatch-sample { background: #ffefab; border: 1.5px solid #102320; }
 .swatch-export { border: 1.5px dashed #ffab50; }
 .swatch-original { border: 1.5px dotted #d5afff; }
 
@@ -1028,17 +1030,18 @@
 }
 
 .plan-field-row > .ant-input,
-.plan-field-row > .ant-input-number {
-  width: 148px;
-  flex: 0 0 148px;
+.plan-field-row > .ant-input-number,
+.plan-field-row > .ant-select {
+  width: 158px;
+  flex: 0 0 158px;
 }
 
 .plan-raster-inputs {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  width: 148px;
-  flex: 0 0 148px;
+  width: 158px;
+  flex: 0 0 158px;
 }
 
 .plan-raster-inputs .ant-input-number {
@@ -1101,6 +1104,11 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: #1e3b32;
+}
+
+.plan-kv-grid code.is-warn {
+  color: #b45309;
+  font-weight: 600;
 }
 
 .plan-list-toolbar {

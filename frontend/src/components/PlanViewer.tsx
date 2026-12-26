@@ -255,9 +255,7 @@ function paint(viewer: OpenSeadragon.Viewer, canvas: HTMLCanvasElement, props: P
         ctx.fillStyle = '#ffefab';
         ctx.fill();
         if ((isSelected || isHovered) && spacing > 46) {
-          const label = `P0${index + 1}`;
-          ctx.strokeText(label, x + 5, y - 4);
-          ctx.fillText(label, x + 5, y - 4);
+          drawLabel(ctx, `P0${index + 1}`, x + 5, y - 4, '#ffefab');
         }
       }
     }

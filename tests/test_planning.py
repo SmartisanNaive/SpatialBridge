@@ -90,6 +90,7 @@ def test_planning_round_trip(tmp_path):
             if strategy == 'overlap':
                 assert preview['polygons'][1] == [[42, 68], [58, 68], [58, 52], [42, 52]]
                 assert preview['regionStats']['estimatedSpots'][1] == pytest.approx(10.24)
+                assert preview['lowSpotGrids'] == []
             area = ET.fromstring(project('mis', **grid, side=99, raster=None).content).find('Area')
             assert area.get('Name') == 'SB0017' and area.get('Type') == '3'
             assert area.findtext('Method') == 'target.m' and area.findtext('Raster') == f'{step},{step}'
@@ -116,6 +117,7 @@ def test_planning_round_trip(tmp_path):
         grid['gridArea'] = [24, 32]
         custom = project('preview', **grid).json()
         stats = custom['regionStats']
+        assert custom['lowSpotGrids'] == [1]
         assert np.allclose(stats['dimensions'][1], [24, 32])
         assert stats['estimatedSpots'][1] == pytest.approx(7.68)
         assert stats['areaError'][1] == pytest.approx(0, abs=1e-9)
